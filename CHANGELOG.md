@@ -6,7 +6,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-_Nothing yet._
+### Changed
+
+- Both workflows move to `actions/checkout@v7`, `actions/setup-node@v7` and
+  `pnpm/action-setup@v6`. These are the majors that run on Node 24, so the runs
+  stop starting with GitHub's Node 20 deprecation notice; no input, output or
+  step ordering changed. `setup-node@v7` also drops the dummy `NODE_AUTH_TOKEN`
+  export, which the publish workflow already avoided by not setting
+  `registry-url`.
+- Dependabot now watches the workflow pins weekly and groups them into one PR,
+  so the next deprecation arrives as a pull request that `ci.yml` has to pass
+  rather than as a warning inside a run that already started.
 
 ## [0.2.3] - 2026-12-01
 
