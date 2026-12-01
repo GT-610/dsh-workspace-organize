@@ -21,13 +21,19 @@
 
 需要 DSH `>= 0.2.2-rc.3`；构建和测试需要 Node.js `>= 22.19.0`。
 
-尚未发布到 npm，从 GitHub 安装：
+从 npm 安装：
+
+```sh
+dsh plugin --profile <profile> add dsh-workspace-organize
+```
+
+也可以直接从 GitHub 安装：
 
 ```sh
 dsh plugin --profile <profile> add github:GT-610/dsh-workspace-organize
 ```
 
-也可以克隆后安装本地目录：
+或者克隆后安装本地目录：
 
 ```sh
 git clone https://github.com/GT-610/dsh-workspace-organize

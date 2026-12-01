@@ -117,6 +117,28 @@ The shipped rule, which this plugin restates in `src/client/select.ts`:
 A Client change (`src/client/`) takes effect on a page reload. A Host change
 (`src/index.ts`, `src/host/`) is imported once and needs a DSH restart.
 
+## Releasing
+
+A release is a version bump, a commit, and a pushed `v<version>` tag; the tag
+triggers `.github/workflows/publish.yml`. That workflow refuses a tag that
+disagrees with `package.json`, treats an already-published version as a no-op,
+and publishes through npm's trusted publishing: the runner's OIDC token is
+exchanged for a short-lived publish token, so the repository holds no
+`NPM_TOKEN`. The repository name and the workflow filename are the two values
+npm's trusted-publisher settings record, so renaming either breaks the exchange
+rather than the build.
+
+`npm publish` runs `prepublishOnly` (`pnpm check`) itself, so a tag that fails
+typecheck, lint, tests, the bundle-purity or locale checks publishes nothing.
+`npm pack --dry-run` lists exactly the files `files` lets through.
+
+A release tagged before this workflow existed — `v0.2.2` — has to be published
+by hand. The auth token and the upload are both per registry, and the default
+registry on this machine is a mirror, which rejects writes: `npm login
+--registry https://registry.npmjs.org` and then `npm publish` succeed because
+`publishConfig.registry` pins the upload to npmjs. Without that pin npm would
+try the mirror and fail with a 403 that looks like a permissions problem.
+
 ## The bundle's module baseline
 
 A Client bundle runs inside the shell's frozen module table. A `require` outside
