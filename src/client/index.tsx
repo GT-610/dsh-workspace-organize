@@ -86,25 +86,32 @@ function createServices(ctx: Context): Services {
   /** The shell's shared context-menu service, absent only outside the web shell. */
   const menus = () => ctx.get('contextMenus')
   /**
-   * Pin or unpin through the UI layer, which also fronts the Session in the
-   * Host-side order the shipped browser reads.
+   * The UI face for a verb whose failure the caller reports.
    *
-   * The pure controller is the fallback: a shell that exposes only it still pins
-   * and unpins, it just leaves the pinned Session where its account put it. The
-   * method — not the service — is what proves the capability, so probing both
-   * faces keeps one absent method from turning the action into a no-op.
+   * It is the only path for these commands, not a preference: the UI layer also
+   * maintains the Host-side order and selection the shipped browser reads, while
+   * the pure controller behind it only writes the registry. A shell without it
+   * rejects, and the callers of these commands already report a rejection.
+   *
+   * Navigation that only changes what is on screen and the picker keep their
+   * degrade-to-a-warning path below: a missing service there is a missing
+   * surface, not a half-applied write.
+   */
+  const uiWorkspace = () => {
+    const service = ctx.get('uiWorkspace')
+    if (service === undefined) {
+      throw new Error('workspace-organize: the uiWorkspace service is unavailable')
+    }
+    return service
+  }
+  /**
+   * Pin or unpin one Session.
    * @param pinned - whether to pin or unpin.
    * @param sessionId - the Session to move in or out of the pin set.
    */
   const setPinned = async (pinned: boolean, sessionId: SessionId): Promise<void> => {
-    const ui = ctx.get('uiWorkspace')
-    const viaUi = (pinned ? ui?.pinSession : ui?.unpinSession)?.bind(ui)
-    if (viaUi !== undefined) {
-      await viaUi(sessionId)
-      return
-    }
-    const service = workspaces()
-    await (pinned ? service.pinSession(sessionId) : service.unpinSession(sessionId))
+    const ui = uiWorkspace()
+    await (pinned ? ui.pinSession(sessionId) : ui.unpinSession(sessionId))
   }
 
   return {
@@ -121,13 +128,11 @@ function createServices(ctx: Context): Services {
       // a draft until the operator types.
       ui.startSession(workspaceId)
     },
-    archiveSession: (sessionId: SessionId, options?: { stopActivity?: boolean }) => {
-      const ui = ctx.get('uiWorkspace')
-      return ui !== undefined ? ui.archiveSession(sessionId, options) : workspaces().archiveSession(sessionId, options)
+    archiveSession: async (sessionId: SessionId, options?: { stopActivity?: boolean }) => {
+      await uiWorkspace().archiveSession(sessionId, options)
     },
-    unarchiveSession: (sessionId: SessionId) => {
-      const ui = ctx.get('uiWorkspace')
-      return ui !== undefined ? ui.unarchiveSession(sessionId) : workspaces().unarchiveSession(sessionId)
+    unarchiveSession: async (sessionId: SessionId) => {
+      await uiWorkspace().unarchiveSession(sessionId)
     },
     renameWorkspace: (workspaceId: WorkspaceId, title: string) =>
       workspaces().rename(workspaceId, title).then(() => undefined),
