@@ -63,14 +63,21 @@ export function SessionRowActions(props: SessionRowActionsProps) {
   const { sessionId, archived, pinned, messages, useSessionAccess, archive, restore, pin, unpin } = props
   // The same endpoints the shipped entries check: pin is judged by the toggle
   // that would run, and archive by whether it would archive or restore.
+  //
+  // Both queries run on every render, including for an archived row that offers
+  // no pin. `useSessionAccess` is a hook, and archiving a row in place — which
+  // is exactly what the visible-with-archive filter allows — would otherwise
+  // drop a hook between renders and take the whole tree down. The archived row
+  // decides whether to *show* the button, never whether to ask.
   const canArchive = useSessionAccess(
     sessionId,
     archived ? 'workspace/unarchiveSession' : 'workspace/archiveSession',
   )
-  const canPin = !archived && useSessionAccess(
+  const mayPin = useSessionAccess(
     sessionId,
     pinned ? 'workspace/unpinSession' : 'workspace/pinSession',
   )
+  const canPin = !archived && mayPin
   return (
     <>
       {canArchive && (

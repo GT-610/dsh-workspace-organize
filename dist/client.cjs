@@ -55,7 +55,8 @@ function workspaceDisplayTitle(title, localizedDefault) {
 function SessionRowActions(props) {
 	const { sessionId, archived, pinned, messages, useSessionAccess, archive, restore, pin, unpin } = props;
 	const canArchive = useSessionAccess(sessionId, archived ? "workspace/unarchiveSession" : "workspace/archiveSession");
-	const canPin = !archived && useSessionAccess(sessionId, pinned ? "workspace/unpinSession" : "workspace/pinSession");
+	const mayPin = useSessionAccess(sessionId, pinned ? "workspace/unpinSession" : "workspace/pinSession");
+	const canPin = !archived && mayPin;
 	return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [canArchive && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tooltip, {
 		label: archived ? messages.unarchive : messages.archiveSession,
 		side: "bottom",

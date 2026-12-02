@@ -7,6 +7,7 @@
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionListState, SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
@@ -124,8 +125,13 @@ function propsFor(
     useSessionStatus: <T,>(select: (snapshot: unknown) => T): T => select(statuses),
     usePanelInfo: <T,>(select: (snapshot: unknown) => T): T => select({ activePanelId: null }),
     // The shell's access seat: a denied endpoint hides the control that would
-    // use it, exactly as the shipped strip does.
-    useSessionAccess: (_sessionId: string, action: string): boolean => !denied.includes(action),
+    // use it, exactly as the shipped strip does. It consumes a hook on purpose —
+    // the real seat is one, so a conditional call would break the row's hook
+    // order instead of passing silently.
+    useSessionAccess: (_sessionId: string, action: string): boolean => {
+      useState(0)
+      return !denied.includes(action)
+    },
     // The shared-menu hook hands back DOM bindings; this double records the
     // captured target of every row that bound one.
     useContextMenu: () => ({
@@ -349,6 +355,29 @@ describe('GroupedBrowser session actions', () => {
     // The archive verb flips to restore, as the shipped strip's does.
     expect(buttonOf('gone', messages.unarchive)).not.toBeNull()
     expect(services.unarchiveSession).not.toHaveBeenCalled()
+  })
+
+  it('keeps a row mounted while it is archived in place', async () => {
+    // The filter that shows archived rows keeps the row mounted across the
+    // flip, so its strip re-renders with `archived` set. Both access queries
+    // must still run: one is a hook, and dropping it would unmount the tree
+    // through the shell's slot error boundary.
+    localStorage.setItem(ARCHIVED_FILTER_STORAGE_KEY, 'show')
+    const current = sessionRow('blank-current', {
+      blank: true,
+      retainedBy: { mainView: 1 } as SessionSummary['retainedBy'],
+    })
+    const named = sessionRow('named')
+    const repo = workspaceView('repo', ['named', 'blank-current'])
+    const view = render(<GroupedBrowser {...propsFor([repo], [current, named], fakeServices())} />)
+    await screen.findByText('named')
+    expect(buttonOf('named', messages.archiveSession)).not.toBeNull()
+    view.rerender(<GroupedBrowser {...propsFor(
+      [repo], [current, named], fakeServices(), new Map(), ['named'],
+    )} />)
+    await screen.findByText('named')
+    expect(buttonOf('named', messages.unarchive)).not.toBeNull()
+    expect(buttonOf('named', messages.pinSession)).toBeNull()
   })
 
   it('hides an action the peer may not run', async () => {
