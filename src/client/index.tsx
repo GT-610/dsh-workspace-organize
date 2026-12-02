@@ -166,9 +166,10 @@ function createServices(ctx: Context): Services {
     openSessionMenu: (target, at) => {
       const service = menus()
       if (service === undefined) { unavailable('openSessionMenu'); return }
-      // No button instance: this is a gesture the row claimed, so the shared
-      // popup's own repeated-gesture check is what closes it, exactly as a
-      // right-click on a shipped row behaves.
+      // No button instance: the row claimed a gesture, not a toggle control, so
+      // a second right-click on the same point is what closes this — the
+      // repeated-gesture rule the shipped row follows. The strip's ⋯ button
+      // closes through `closeSessionMenu` instead.
       service.open({ kind: 'session', value: target }, at)
     },
     closeSessionMenu: () => { menus()?.close() },

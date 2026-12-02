@@ -9,6 +9,7 @@
  * lazily-resolved Cordis service instead of arriving as a prop.
  */
 import type { WorkspaceId, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import type { ContextMenuTargetMap } from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { LOCALE_NS } from './i18n.ts'
@@ -25,13 +26,13 @@ export function asWorkspaceId(value: string): WorkspaceId {
   return value as WorkspaceId
 }
 
-/** One Session as the shell's shared context menu addresses it. */
-export interface SessionMenuTarget {
-  /** Session the gesture captured. */
-  sessionId: SessionId
-  /** Stored title; the shell's own rows fall back to it when they need a name. */
-  displayTitle: string
-}
+/**
+ * One Session as the shell's shared context menu addresses it.
+ *
+ * The shell's own shape rather than a copy: a field it adds must reach this
+ * plugin with the release that starts passing it, not one refactor later.
+ */
+export type SessionMenuTarget = ContextMenuTargetMap['session']
 
 /**
  * The official operations the browser drives.

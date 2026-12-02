@@ -26,22 +26,14 @@ function workspaceDisplayTitle(title, localizedDefault) {
 //#region src/client/actions.tsx
 /**
 * The hover buttons at the end of one Session row: archive (or restore), then
-* pin (or unpin).
+* pin (or unpin), in the shipped order and under the shipped glyphs.
 *
-* The shipped browser renders those two entries into
-* `sidebar.workspaces.session.row.action`, a child hole of the `single` slot this
-* plugin shadows. Declaring a hole's children is the declaring entry's job, and
-* the shipped browser never mounts here, so that strip never renders and the two
-* built-in entries are restated instead — in their shipped order (archive 100,
-* pin 200) and under their shipped glyphs.
-*
-* Each button asks the same `useSessionAccess` endpoint its shipped counterpart
-* asks, so a peer that may not act on the Session sees no control for it, and an
-* archived row offers no pin: pinning an archived Session is an operation the
-* shipped strip does not have either.
-*
-* A component rather than a helper of `Browser.tsx` because `useSessionAccess` is
-* a hook and the tree builds its rows in a map.
+* These two entries are a restatement, not an invention: the shipped browser
+* renders them into `sidebar.workspaces.session.row.action`, a child hole of the
+* `single` slot this plugin shadows, and a shadowing entry never receives a
+* declared hole's children. Each asks the same `useSessionAccess` endpoint its
+* shipped counterpart asks, so a peer that may not act on the Session sees no
+* control for it. `docs/development.md` records the rest.
 */
 /**
 * Render one Session row's quick-action buttons.
@@ -1544,11 +1536,12 @@ function GroupedBrowser(props) {
 	* A refused pin leaves nothing else on screen to explain the silence — the
 	* only visible effect is the row failing to move — so the rejection is
 	* reported instead of dropped, the same reason the shipped strip raises a
-	* notice for it.
+	* notice for it. One body serves both halves of the toggle, so the service
+	* path cannot drift between them.
 	* @param sessionId - the Session to move in or out of the pin set.
 	* @param next - whether to pin or unpin.
 	*/
-	const setPinned = (sessionId, next) => {
+	const togglePin = (sessionId, next) => {
 		(next ? services.pinSession(sessionId) : services.unpinSession(sessionId)).catch((error) => console.warn("workspace-organize: pin toggle refused", sessionId, error));
 	};
 	/**
@@ -1706,8 +1699,8 @@ function GroupedBrowser(props) {
 						useSessionAccess: props.useSessionAccess,
 						archive: () => archiveOne(sessionId),
 						restore: () => restoreOne(sessionId),
-						pin: () => setPinned(sessionId, true),
-						unpin: () => setPinned(sessionId, false)
+						pin: () => togglePin(sessionId, true),
+						unpin: () => togglePin(sessionId, false)
 					})]
 				})
 			]

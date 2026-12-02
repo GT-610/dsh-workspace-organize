@@ -602,11 +602,12 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
    * A refused pin leaves nothing else on screen to explain the silence — the
    * only visible effect is the row failing to move — so the rejection is
    * reported instead of dropped, the same reason the shipped strip raises a
-   * notice for it.
+   * notice for it. One body serves both halves of the toggle, so the service
+   * path cannot drift between them.
    * @param sessionId - the Session to move in or out of the pin set.
    * @param next - whether to pin or unpin.
    */
-  const setPinned = (sessionId: SessionId, next: boolean): void => {
+  const togglePin = (sessionId: SessionId, next: boolean): void => {
     void (next ? services.pinSession(sessionId) : services.unpinSession(sessionId))
       .catch(error => console.warn('workspace-organize: pin toggle refused', sessionId, error))
   }
@@ -771,8 +772,8 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
               useSessionAccess={props.useSessionAccess}
               archive={() => archiveOne(sessionId)}
               restore={() => restoreOne(sessionId)}
-              pin={() => setPinned(sessionId, true)}
-              unpin={() => setPinned(sessionId, false)}
+              pin={() => togglePin(sessionId, true)}
+              unpin={() => togglePin(sessionId, false)}
             />
           </span>
         )}
