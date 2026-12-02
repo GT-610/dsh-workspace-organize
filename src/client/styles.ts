@@ -79,6 +79,7 @@ export const STYLES = `
 .dwo-session-row .dwo-row-title { flex:1; margin:0 6px 0 var(--dsh-sidebar-label-gap,6px); }
 @media (hover:hover) { .dwo-session-row:hover .dwo-row-title { text-overflow:clip; } }
 .dwo-time { color:var(--dsw-alias-label-tertiary); flex:none; margin-inline-end:-1px; font-size:10px; line-height:16px; }
+.dwo-pin { color:var(--dsw-alias-label-tertiary); flex:none; align-items:center; margin-inline-start:6px; display:inline-flex; }
 .dwo-count { flex:none; font-size:10px; line-height:16px; color:var(--dsw-alias-label-tertiary); display:inline-flex; align-items:center; gap:4px; }
 .dwo-session-row.archived .dwo-row-title { color:var(--dsw-alias-label-caption); }
 .dwo-empty { color:var(--dsw-alias-label-tertiary); padding:16px 12px; font-size:13px; }
@@ -90,14 +91,15 @@ export const STYLES = `
 .dwo-row.menu-open .dwo-actions { display:inline-flex; }
 @media (hover:hover) { .dwo-row:hover .dwo-actions { display:inline-flex; } }
 html[data-input-modality=keyboard] .dwo-session-row:focus-within .dwo-actions { display:inline-flex; }
-html[data-input-modality=keyboard] .dwo-session-row:focus-within .dwo-time { display:none; }
+html[data-input-modality=keyboard] .dwo-session-row:focus-within .dwo-time,
+html[data-input-modality=keyboard] .dwo-session-row:focus-within .dwo-pin { display:none; }
 html[data-input-modality=keyboard] .dwo-ws-row:focus-within .dwo-actions,
 html[data-input-modality=keyboard] .dwo-group-row:focus-within .dwo-actions { display:inline-flex; }
 html[data-input-modality=keyboard] .dwo-group-row:focus-within .dwo-count { display:none; }
 .dwo-act-btn { border-radius:var(--dsw-radius-xs); cursor:pointer; width:24px; height:24px; color:var(--dsw-alias-label-tertiary); background:0 0; border:none; flex:none; justify-content:center; align-items:center; margin:-4px; padding:0; display:inline-flex; }
 .dwo-act-btn:focus-visible { outline-offset:-2px; }
 @media (hover:hover) { .dwo-act-btn:hover { color:var(--dsw-alias-label-primary); } }
-@media (hover:hover) { .dwo-row:hover .dwo-time, .dwo-row.menu-open .dwo-time, .dwo-row:hover .dwo-count, .dwo-row.menu-open .dwo-count { display:none; } }
+@media (hover:hover) { .dwo-row:hover .dwo-time, .dwo-row.menu-open .dwo-time, .dwo-row:hover .dwo-pin, .dwo-row.menu-open .dwo-pin, .dwo-row:hover .dwo-count, .dwo-row.menu-open .dwo-count { display:none; } }
 @media (hover:none) {
   .dwo-actions { display:inline-flex; }
   .dwo-row .dwo-time, .dwo-row .dwo-count { display:none; }

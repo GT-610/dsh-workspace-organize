@@ -79,15 +79,17 @@ describe('client entry', () => {
     expect(warnings.join('\n')).toContain('uiWorkspace is unavailable; startSession is a no-op')
   })
 
-  it('falls back to the workspaces service for archive and restore', async () => {
-    const archiveSession = vi.fn().mockResolvedValue(undefined)
-    const unarchiveSession = vi.fn().mockResolvedValue(undefined)
-    const { captured } = mountClient({ workspaces: { archiveSession, unarchiveSession } })
+  it('rejects an archive or restore the UI face cannot run', async () => {
+    // The pure controller would accept the call, but it does not maintain the
+    // order and selection the shipped browser reads; crossing it would leave a
+    // half-applied archive behind. These verbs therefore report the missing
+    // face instead of falling through to it.
+    const workspaces = { archiveSession: vi.fn().mockResolvedValue(undefined) }
+    const { captured } = mountClient({ workspaces })
     const services = servicesOf(captured)
-    await services.archiveSession('s1' as never)
-    expect(archiveSession).toHaveBeenCalledWith('s1', undefined)
-    await services.unarchiveSession('s1' as never)
-    expect(unarchiveSession).toHaveBeenCalledWith('s1')
+    await expect(services.archiveSession('s1' as never)).rejects.toThrow('uiWorkspace')
+    await expect(services.unarchiveSession('s1' as never)).rejects.toThrow('uiWorkspace')
+    expect(workspaces.archiveSession).not.toHaveBeenCalled()
   })
 
   it('drives the official UI face when the carrier has one', async () => {

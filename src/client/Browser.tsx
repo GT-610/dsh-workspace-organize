@@ -20,12 +20,12 @@ import {
   IconFolderOpenOutlineRegular,
   IconFolderOpenRegular,
   IconNewChatOutlineRegular,
+  IconPinFillRegular,
   IconProjectAddOutlineRegular,
   IconSearchOutlineRegular,
   IconSlidersTwoOutlineRegular,
   IconTrashOutlineRegular,
   IconTriangleRightFillRegular,
-  IconUnarchiveOutlineRegular,
   Menu,
   StateDot,
   Tooltip,
@@ -35,9 +35,18 @@ import {
 import { workspaceDisplayTitle } from '@deepseek-ai/dsh-api-workspace-controller/default-workspace'
 import type { SessionActivity } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+} from 'react'
 import type { WorkspaceGroup } from '../shared/contract.ts'
-import type { OrganizeBrowserProps } from './contract.ts'
+import { SessionRowActions } from './actions.tsx'
+import type { OrganizeBrowserProps, SessionMenuTarget } from './contract.ts'
 import { asWorkspaceId } from './contract.ts'
 import { DialogHost, dialogKey, type Dialog } from './dialogs.tsx'
 import {
@@ -141,6 +150,13 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
   const list = useSessions(snapshot => snapshot)
   const statuses = useSessionStatus(snapshot => snapshot)
   const panelActive = props.usePanelInfo(info => info.activePanelId !== null)
+  // The shell's own gesture binding for captured objects: it focuses the row,
+  // claims the event, and opens the shared popup, so a right-click here behaves
+  // exactly like one on a shipped row.
+  const contextMenu = props.useContextMenu()
+  // The Session the shared popup currently belongs to, read when it changes so a
+  // row keeps its strip visible while its menu is up.
+  const sessionMenuOn = useSyncExternalStore(services.subscribeSessionMenu, services.sessionMenuOn)
 
   const workspaces = workspaceSnapshot.items
   /** The title the shipped browser shows for one Workspace. */
@@ -154,6 +170,14 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
   const archived = useMemo(
     () => new Set<SessionId>(workspaceSnapshot.archivedSessionIds),
     [workspaceSnapshot.archivedSessionIds],
+  )
+  // Pinned rows lead their account. The snapshot lists them most recently
+  // pinned first, and that rank is what orders the pinned block: pinning writes
+  // the Host's pin set and deliberately leaves the account's saved order alone,
+  // so reading the order alone would make a pin look like a no-op.
+  const pinned = useMemo(
+    () => new Map<SessionId, number>(workspaceSnapshot.pinnedSessionIds.map((sessionId, rank) => [sessionId, rank])),
+    [workspaceSnapshot.pinnedSessionIds],
   )
 
   const [groups, setGroups] = useState<WorkspaceGroup[] | undefined>(undefined)
@@ -358,16 +382,17 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
   // shadows: without a bucket of our own such a Session has no row anywhere,
   // even though it opens, runs and archives like any other.
   const unowned = useMemo(
-    () => unownedSessionIds(
+    () => unownedSessionIds({
       list,
       workspaces,
       main,
       archived,
-      normalizedQuery,
+      pinned,
+      query: normalizedQuery,
       archivedFilter,
-      messages.untitled,
-    ),
-    [list, workspaces, main, archived, normalizedQuery, archivedFilter, messages.untitled],
+      untitled: messages.untitled,
+    }),
+    [list, workspaces, main, archived, pinned, normalizedQuery, archivedFilter, messages.untitled],
   )
 
   /**
@@ -381,8 +406,10 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
    * keeps, so it is the widest view the bucket can ever have.
    */
   const hasUnowned = useMemo(
-    () => unownedSessionIds(list, workspaces, main, archived, '', 'show').length > 0,
-    [list, workspaces, main, archived],
+    () => unownedSessionIds({
+      list, workspaces, main, archived, pinned, query: '', archivedFilter: 'show',
+    }).length > 0,
+    [list, workspaces, main, archived, pinned],
   )
 
   /**
@@ -393,8 +420,10 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
    * derivation with the query cleared.
    */
   const unownedArchived = useMemo(
-    () => unownedSessionIds(list, workspaces, main, archived, '', 'only').length > 0,
-    [list, workspaces, main, archived],
+    () => unownedSessionIds({
+      list, workspaces, main, archived, pinned, query: '', archivedFilter: 'only',
+    }).length > 0,
+    [list, workspaces, main, archived, pinned],
   )
 
   const persistExpansion = useCallback((next: ExpansionState) => {
@@ -449,10 +478,11 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
     workspace,
     main,
     archived,
+    pinned,
     query: normalizedQuery,
     archivedFilter,
     untitled: messages.untitled,
-  }), [list, main, archived, normalizedQuery, archivedFilter, messages.untitled])
+  }), [list, main, archived, pinned, normalizedQuery, archivedFilter, messages.untitled])
 
   // Every Workspace's rows, derived once per snapshot instead of once per render
   // site: the tree needs the visible list, the group header needs the content
@@ -567,6 +597,22 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
   }
 
   /**
+   * Pin or unpin one Session.
+   *
+   * A refused pin leaves nothing else on screen to explain the silence — the
+   * only visible effect is the row failing to move — so the rejection is
+   * reported instead of dropped, the same reason the shipped strip raises a
+   * notice for it. One body serves both halves of the toggle, so the service
+   * path cannot drift between them.
+   * @param sessionId - the Session to move in or out of the pin set.
+   * @param next - whether to pin or unpin.
+   */
+  const togglePin = (sessionId: SessionId, next: boolean): void => {
+    void (next ? services.pinSession(sessionId) : services.unpinSession(sessionId))
+      .catch(error => console.warn('workspace-organize: pin toggle refused', sessionId, error))
+  }
+
+  /**
    * Open a row menu at a viewport point.
    *
    * The gesture is claimed on `contextmenu`, never on mousedown, so that it
@@ -634,25 +680,29 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
       runningSubagentCount(list, sessionId, statuses),
     )
     const key = `s:${sessionId}`
+    const isPinned = !isArchived && pinned.has(sessionId)
+    // The row keeps its actions visible while the shared popup belongs to it,
+    // the way the shipped row does; the popup itself is the shell's, so this is
+    // the only state the row holds about it.
+    const menuOpen = sessionMenuOn === sessionId
     const open = (): void => { if (!isArchived) services.openSession(sessionId) }
     const rename = (): void => setDialog({ kind: 'renameSession', sessionId, current: row.title ?? '' })
-    const spec = (): MenuSpec => ({
-      items: [
-        isArchived
-          ? { id: 'unarchive', label: messages.unarchive, icon: <IconUnarchiveOutlineRegular /> }
-          : { id: 'archive', label: messages.archiveSession, icon: <IconArchiveOutlineRegular /> },
-        { id: 'rename', label: messages.renameSession, icon: <IconEditOutlineRegular /> },
-      ],
-      actions: {
-        archive: () => archiveOne(sessionId),
-        unarchive: () => restoreOne(sessionId),
-        rename,
-      },
-    })
+    // The captured target the shell's shared menu resolves. It is the same
+    // shape the shipped row hands its trigger, which is what makes both
+    // browsers offer one identical menu: pin, rename, fork, copy id, archive,
+    // plus whatever another installed plugin contributes.
+    const target: SessionMenuTarget = { sessionId, displayTitle: row.title ?? '' }
+    /** Enter/Space on the row opens the Session; a child control keeps its own. */
+    const rowKeyDown = (event: React.KeyboardEvent<HTMLElement>): void => {
+      if (event.target !== event.currentTarget) return
+      if (event.key !== 'Enter' && event.key !== ' ') return
+      event.preventDefault()
+      open()
+    }
     return (
       <div
         key={key}
-        className={`dwo-row dwo-session-row${isArchived ? ' archived' : ''}${menu?.rowKey === key ? ' menu-open' : ''}`}
+        className={`dwo-row dwo-session-row${isArchived ? ' archived' : ''}${menuOpen ? ' menu-open' : ''}`}
         // The shipped rows' DOM contract, so third-party integrations (row
         // menus, hit testing, automation) resolve this row the same way they
         // resolve the browser it replaces.
@@ -664,18 +714,15 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
         style={indent(depth)}
         tabIndex={0}
         onClick={open}
-        onKeyDown={(event) => {
-          // A child button owns its own Enter/Space; never let the row swallow
-          // the activation.
-          if (event.target !== event.currentTarget) return
-          if (event.key !== 'Enter' && event.key !== ' ') return
-          event.preventDefault()
-          open()
-        }}
         onDoubleClick={isBlank ? undefined : rename}
         // A placeholder has no menu to offer, but its right-click is still
-        // claimed so the platform menu never appears over the tree.
-        {...(isBlank ? { onContextMenu: (event: React.MouseEvent) => event.preventDefault() } : menuProps(key, spec))}
+        // claimed so the platform menu never appears over the tree. Every other
+        // row binds the shell's own trigger, which focuses the row and opens the
+        // shared popup — the gesture therefore composes with any other menu
+        // plugin instead of racing it.
+        {...(isBlank
+          ? { onKeyDown: rowKeyDown, onContextMenu: (event: React.MouseEvent) => event.preventDefault() }
+          : contextMenu.getTriggerProps({ kind: 'session', value: target }, { onKeyDown: rowKeyDown }))}
       >
         <span className="dwo-slot">
           {!isArchived && !isBlank && status.state !== 'idle' ? <StateDot state={status.state} /> : null}
@@ -684,22 +731,50 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
         {!isBlank && (
           <span className="dwo-time">{status.trailing ?? timeLabel(row.updatedAt, now, messages)}</span>
         )}
+        {isPinned && (
+          // Non-interactive, like the shipped marker: the row stays the only
+          // action, and the pin is a fact about it rather than another control.
+          <span className="dwo-pin" role="img" aria-label={messages.pinned} title={messages.pinned}>
+            <IconPinFillRegular size={14} />
+          </span>
+        )}
         {!isBlank && (
-          <span className="dwo-actions">
-            <Tooltip label={isArchived ? messages.unarchive : messages.archiveSession} side="bottom" align="end" delayMs={500} portal>
+          // Clicks inside the strip stay in the strip, so no button also opens
+          // the row it belongs to.
+          <span className="dwo-actions" onClick={(event) => { event.stopPropagation() }}>
+            <Tooltip label={messages.sessionMenu} side="bottom" align="end" delayMs={500} portal>
               <button
                 type="button"
                 className="dwo-act-btn"
-                aria-label={isArchived ? messages.unarchive : messages.archiveSession}
+                aria-label={messages.sessionMenu}
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                data-context-menu-trigger=""
                 onClick={(event) => {
-                  event.stopPropagation()
-                  if (isArchived) restoreOne(sessionId)
-                  else archiveOne(sessionId)
+                  if (menuOpen) {
+                    services.closeSessionMenu()
+                    return
+                  }
+                  // The card hangs off the trigger the way the shipped button
+                  // places it; its own dismissal is the shell's business.
+                  const rect = event.currentTarget.getBoundingClientRect()
+                  services.openSessionMenu(target, { x: rect.left, y: rect.bottom + 4 })
                 }}
               >
-                {isArchived ? <IconUnarchiveOutlineRegular size={16} /> : <IconArchiveOutlineRegular size={16} />}
+                <IconEllipsisOutlineRegular size={16} />
               </button>
             </Tooltip>
+            <SessionRowActions
+              sessionId={sessionId}
+              archived={isArchived}
+              pinned={isPinned}
+              messages={messages}
+              useSessionAccess={props.useSessionAccess}
+              archive={() => archiveOne(sessionId)}
+              restore={() => restoreOne(sessionId)}
+              pin={() => togglePin(sessionId, true)}
+              unpin={() => togglePin(sessionId, false)}
+            />
           </span>
         )}
       </div>

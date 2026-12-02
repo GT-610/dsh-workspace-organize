@@ -7,6 +7,7 @@
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionListState, SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
@@ -58,8 +59,26 @@ function fakeServices() {
     deleteWorkspace: vi.fn().mockResolvedValue(undefined),
     createWorkspace: vi.fn().mockResolvedValue(undefined),
     pickDirectory: vi.fn().mockResolvedValue(null),
+    openSessionMenu: vi.fn(),
+    closeSessionMenu: vi.fn(),
+    sessionMenuOn: vi.fn((): SessionId | null => null),
+    subscribeSessionMenu: vi.fn(() => () => undefined),
+    pinSession: vi.fn().mockResolvedValue(undefined),
+    unpinSession: vi.fn().mockResolvedValue(undefined),
   } satisfies Services
 }
+
+/** One target the browser handed the shell's shared-menu trigger during render. */
+type BoundTarget = { kind: string; value: { sessionId: string; displayTitle: string } }
+
+/**
+ * Targets the mounted rows bound this run.
+ *
+ * The shared popup itself belongs to the shell, so what a component test can
+ * prove is the binding: which Session each row offers it, and that a placeholder
+ * offers none.
+ */
+let boundTargets: BoundTarget[] = []
 
 /** The Host's running-work refusal, in the shape the browser reads. */
 function archiveRefusal(sessionId: string, activity: readonly unknown[] = [{ kind: 'turn' }]) {
@@ -82,6 +101,8 @@ function propsFor(
   archived: readonly string[] = [],
   listPhase: SessionListState['phase'] = 'ready',
   wide = true,
+  pinned: readonly string[] = [],
+  denied: readonly string[] = [],
 ): OrganizeBrowserProps {
   const list = {
     ids: sessions.map(row => row.id),
@@ -92,7 +113,7 @@ function propsFor(
   const workspaceSnapshot = {
     items: workspaces,
     archivedSessionIds: archived.map(id),
-    pinnedSessionIds: [],
+    pinnedSessionIds: pinned.map(id),
     state: 'idle',
     phase: 'ready',
   }
@@ -103,13 +124,43 @@ function propsFor(
     useSessions: <T,>(select: (snapshot: unknown) => T): T => select(list),
     useSessionStatus: <T,>(select: (snapshot: unknown) => T): T => select(statuses),
     usePanelInfo: <T,>(select: (snapshot: unknown) => T): T => select({ activePanelId: null }),
+    // The shell's access seat: a denied endpoint hides the control that would
+    // use it, exactly as the shipped strip does. It consumes a hook on purpose —
+    // the real seat is one, so a conditional call would break the row's hook
+    // order instead of passing silently.
+    useSessionAccess: (_sessionId: string, action: string): boolean => {
+      useState(0)
+      return !denied.includes(action)
+    },
+    // The shared-menu hook hands back DOM bindings; this double records the
+    // captured target of every row that bound one.
+    useContextMenu: () => ({
+      getTriggerProps: (target: BoundTarget, handlers: Record<string, unknown> = {}) => {
+        boundTargets.push(target)
+        return {
+          ...handlers,
+          tabIndex: 0,
+          onContextMenu: (event: { preventDefault: () => void }) => { event.preventDefault() },
+        }
+      },
+    }),
     t: translate(),
     services,
   } as unknown as OrganizeBrowserProps
 }
 
-/** The catalog one mount renders: one group holding one workspace. */
-function mountBrowser(services: Services = fakeServices()) {
+/**
+ * The catalog one mount renders: one group holding one workspace.
+ * @param services - the operations the mount should reach.
+ * @param pinned - pin-set members, most recently pinned first.
+ * @param denied - endpoints the fake peer may not call.
+ * @returns the mount and its recorded operations.
+ */
+function mountBrowser(
+  services: Services = fakeServices(),
+  pinned: readonly string[] = [],
+  denied: readonly string[] = [],
+) {
   const current = sessionRow('blank-current', {
     blank: true,
     retainedBy: { mainView: 1 } as SessionSummary['retainedBy'],
@@ -118,12 +169,16 @@ function mountBrowser(services: Services = fakeServices()) {
   const named = sessionRow('named')
   const repo = workspaceView('repo', ['named', 'blank-spent', 'blank-current'])
   const other = workspaceView('other', [])
-  render(<GroupedBrowser {...propsFor([repo, other], [current, spent, named], services)} />)
+  render(<GroupedBrowser {...propsFor(
+    [repo, other], [current, spent, named], services,
+    new Map(), [], 'ready', true, pinned, denied,
+  )} />)
   return { services }
 }
 
 beforeEach(() => {
   localStorage.clear()
+  boundTargets = []
   // The browser loads its group document on mount; the Host answers with a group
   // holding `repo` so the grouped path renders instead of the ungrouped one.
   vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => ({
@@ -203,6 +258,135 @@ describe('GroupedBrowser rows', () => {
     render(<GroupedBrowser {...propsFor([repo], [current, named, child], fakeServices())} />)
     await screen.findByText('named')
     expect(document.querySelector('[data-row-key="session:spawned"]')).toBeNull()
+  })
+})
+
+/** The menu trigger one Session row carries, if it renders one. */
+function triggerOf(sessionId: string): HTMLElement | null {
+  return document.querySelector(`[data-row-key="session:${sessionId}"]`)
+    ?.querySelector('button[aria-haspopup="menu"]') ?? null
+}
+
+/** One Session row's button carrying a localized label, if it renders one. */
+function buttonOf(sessionId: string, label: string): HTMLElement | null {
+  return document.querySelector(`[data-row-key="session:${sessionId}"]`)
+    ?.querySelector(`button[aria-label="${label}"]`) ?? null
+}
+
+describe('GroupedBrowser session actions', () => {
+
+  it('binds every session row to the shell\'s shared session menu', async () => {
+    mountBrowser()
+    await screen.findByText('named')
+    // The captured target is what the shell resolves its contributions against:
+    // pin, rename, fork, copy id, archive, plus any other installed plugin's
+    // rows. A row this plugin invented — the placeholder — offers no menu.
+    expect(boundTargets).toContainEqual({ kind: 'session', value: { sessionId: 'named', displayTitle: 'named' } })
+    expect(boundTargets.some(target => target.value.sessionId === 'blank-current')).toBe(false)
+  })
+
+  it('opens the shared session menu from the row trigger', async () => {
+    const { services } = mountBrowser()
+    await screen.findByText('named')
+    await userEvent.click(triggerOf('named') as HTMLElement)
+    expect(services.openSessionMenu).toHaveBeenCalledWith(
+      { sessionId: 'named', displayTitle: 'named' },
+      { x: expect.any(Number), y: expect.any(Number) },
+    )
+    expect(services.closeSessionMenu).not.toHaveBeenCalled()
+  })
+
+  it('closes the shared menu when its own row trigger is pressed again', async () => {
+    const services = fakeServices()
+    // The shell reports the popup as belonging to this Session.
+    services.sessionMenuOn = vi.fn(() => id('named'))
+    mountBrowser(services)
+    await screen.findByText('named')
+    expect(document.querySelector('[data-row-key="session:named"]')?.className).toContain('menu-open')
+    await userEvent.click(triggerOf('named') as HTMLElement)
+    expect(services.closeSessionMenu).toHaveBeenCalledTimes(1)
+    expect(services.openSessionMenu).not.toHaveBeenCalled()
+  })
+
+  it('pins and unpins a session from its row action', async () => {
+    const pinned = mountBrowser()
+    await screen.findByText('named')
+    await userEvent.click(buttonOf('named', messages.pinSession) as HTMLElement)
+    expect(pinned.services.pinSession).toHaveBeenCalledWith('named')
+    cleanup()
+
+    const unpinned = mountBrowser(fakeServices(), ['named'])
+    await screen.findByText('named')
+    expect(buttonOf('named', messages.pinSession)).toBeNull()
+    await userEvent.click(buttonOf('named', messages.unpinSession) as HTMLElement)
+    expect(unpinned.services.unpinSession).toHaveBeenCalledWith('named')
+  })
+
+  it('marks a pinned row and leads its workspace with it', async () => {
+    const current = sessionRow('blank-current', {
+      blank: true,
+      retainedBy: { mainView: 1 } as SessionSummary['retainedBy'],
+    })
+    const newer = sessionRow('newer')
+    const older = sessionRow('older')
+    // Pinned last in the account's own order: the pin rank, not recency or the
+    // saved order, is what fronts it.
+    const repo = workspaceView('repo', ['newer', 'older', 'blank-current'])
+    render(<GroupedBrowser {...propsFor(
+      [repo], [current, newer, older], fakeServices(),
+      new Map(), [], 'ready', true, ['older'],
+    )} />)
+    await screen.findByText('older')
+    const order = [...document.querySelectorAll('[data-row-key^="session:"]')]
+      .map(node => node.getAttribute('data-row-key'))
+    // The placeholder still leads; the pinned row comes before the rest.
+    expect(order).toEqual(['session:blank-current', 'session:older', 'session:newer'])
+    const marker = document.querySelector('[data-row-key="session:older"] .dwo-pin')
+    expect(marker?.getAttribute('aria-label')).toBe(messages.pinned)
+    expect(document.querySelector('[data-row-key="session:newer"] .dwo-pin')).toBeNull()
+  })
+
+  it('offers no pin on an archived row', async () => {
+    const services = mountWithArchive()
+    await screen.findByText('named')
+    await chooseViewOption(messages.showArchived)
+    expect(await screen.findByText('gone')).toBeDefined()
+    expect(buttonOf('gone', messages.pinSession)).toBeNull()
+    // The archive verb flips to restore, as the shipped strip's does.
+    expect(buttonOf('gone', messages.unarchive)).not.toBeNull()
+    expect(services.unarchiveSession).not.toHaveBeenCalled()
+  })
+
+  it('keeps a row mounted while it is archived in place', async () => {
+    // The filter that shows archived rows keeps the row mounted across the
+    // flip, so its strip re-renders with `archived` set. Both access queries
+    // must still run: one is a hook, and dropping it would unmount the tree
+    // through the shell's slot error boundary.
+    localStorage.setItem(ARCHIVED_FILTER_STORAGE_KEY, 'show')
+    const current = sessionRow('blank-current', {
+      blank: true,
+      retainedBy: { mainView: 1 } as SessionSummary['retainedBy'],
+    })
+    const named = sessionRow('named')
+    const repo = workspaceView('repo', ['named', 'blank-current'])
+    const view = render(<GroupedBrowser {...propsFor([repo], [current, named], fakeServices())} />)
+    await screen.findByText('named')
+    expect(buttonOf('named', messages.archiveSession)).not.toBeNull()
+    view.rerender(<GroupedBrowser {...propsFor(
+      [repo], [current, named], fakeServices(), new Map(), ['named'],
+    )} />)
+    await screen.findByText('named')
+    expect(buttonOf('named', messages.unarchive)).not.toBeNull()
+    expect(buttonOf('named', messages.pinSession)).toBeNull()
+  })
+
+  it('hides an action the peer may not run', async () => {
+    mountBrowser(fakeServices(), [], ['workspace/pinSession', 'workspace/archiveSession'])
+    await screen.findByText('named')
+    expect(buttonOf('named', messages.pinSession)).toBeNull()
+    expect(buttonOf('named', messages.archiveSession)).toBeNull()
+    // The menu is still offered: its rows gate themselves.
+    expect(triggerOf('named')).not.toBeNull()
   })
 })
 
@@ -335,12 +519,25 @@ function rowButtons(row: Element): HTMLElement[] {
   return within(row as HTMLElement).getAllByRole('button', { hidden: true })
 }
 
+/**
+ * One button of a row, addressed by its accessible name.
+ *
+ * A session row's strip starts with its menu trigger and its verbs are gated by
+ * the peer's access, so a position says nothing about which verb sits there.
+ * @param row - the row element.
+ * @param label - the button's localized label.
+ * @returns the button.
+ */
+function rowButton(row: Element, label: string): HTMLElement {
+  return within(row as HTMLElement).getByRole('button', { hidden: true, name: label })
+}
+
 describe('GroupedBrowser keyboard and search', () => {
   it('does not let the row swallow a child control\'s Enter', async () => {
     const { services } = mountBrowser()
     await screen.findByText('named')
     const row = document.querySelector('[data-row-key="session:named"]') as Element
-    const archive = rowButtons(row)[0] as HTMLElement
+    const archive = rowButton(row, messages.archiveSession)
     archive.focus()
     // jsdom has no native button activation on Enter, but the regression is the
     // bubbled row handler: it used to preventDefault and open the Session.
@@ -362,7 +559,7 @@ describe('GroupedBrowser keyboard and search', () => {
     render(<GroupedBrowser {...propsFor([workspaceView('repo', ['named', 'blank-current'])], [current, named], services)} />)
     await screen.findByText('named')
     const row = document.querySelector('[data-row-key="session:named"]') as Element
-    await userEvent.click(rowButtons(row)[0] as HTMLElement)
+    await userEvent.click(rowButton(row, messages.archiveSession))
     await chooseViewOption(messages.newGroup)
     const dialog = await screen.findByRole('dialog', { hidden: true })
     expect(within(dialog).getByText(messages.newGroup)).toBeDefined()
@@ -442,14 +639,15 @@ describe('GroupedBrowser menus', () => {
     expect(within(menu).getByText(messages.renameWorkspace)).toBeDefined()
   })
 
-  it('opens a session menu at the pointer it was clicked', async () => {
+  it('leaves a session row\'s menu to the shell instead of drawing one', async () => {
     mountBrowser()
     const row = (await screen.findByText('named')).closest('[data-row-key]') as HTMLElement
     fireEvent.contextMenu(row, { clientX: 40, clientY: 55 })
-    const menu = await screen.findByRole('menu', { hidden: true })
-    expect(menu.getAttribute('data-menu-anchor-point')).toBe('40,55')
-    expect(menu.getAttribute('data-menu-return-focus')).toBe('session:named')
-    expect(within(menu).getByText(messages.renameSession)).toBeDefined()
+    // The row bound the shell's shared-menu trigger (see the session-actions
+    // cases); this plugin draws no card of its own for a Session, which is what
+    // keeps the menu identical to the shipped browser's.
+    expect(boundTargets).toContainEqual({ kind: 'session', value: { sessionId: 'named', displayTitle: 'named' } })
+    expect(screen.queryByRole('menu', { hidden: true })).toBeNull()
   })
 
   it('opens the workspace menu and moves the workspace out of its group', async () => {
@@ -603,7 +801,7 @@ describe('GroupedBrowser archived rows', () => {
     expect(await screen.findByText('gone')).toBeDefined()
     // An archived row keeps its hover restore button instead of an archive one.
     const row = document.querySelector('[data-row-key="session:gone"]') as Element
-    await userEvent.click(rowButtons(row)[0] as HTMLElement)
+    await userEvent.click(rowButton(row, messages.unarchive))
     await waitFor(() => { expect(services.unarchiveSession).toHaveBeenCalledWith('gone') })
     expect(services.archiveSession).not.toHaveBeenCalled()
   })
@@ -700,7 +898,7 @@ describe('GroupedBrowser archived rows', () => {
     render(<GroupedBrowser {...propsFor([workspaceView('repo', ['named', 'blank-current'])], [current, named], services)} />)
     await screen.findByText('named')
     const row = document.querySelector('[data-row-key="session:named"]') as Element
-    await userEvent.click(rowButtons(row)[0] as HTMLElement)
+    await userEvent.click(rowButton(row, messages.archiveSession))
     const dialog = await screen.findByRole('dialog', { hidden: true })
     expect(within(dialog).getByText(messages.archiveConfirmTitle)).toBeDefined()
     expect(within(dialog).getByText(messages.activityTurn)).toBeDefined()
@@ -725,7 +923,7 @@ describe('GroupedBrowser archived rows', () => {
     render(<GroupedBrowser {...propsFor([workspaceView('repo', ['named', 'blank-current'])], [current, named], services)} />)
     await screen.findByText('named')
     const row = document.querySelector('[data-row-key="session:named"]') as Element
-    await userEvent.click(rowButtons(row)[0] as HTMLElement)
+    await userEvent.click(rowButton(row, messages.archiveSession))
     await waitFor(() => {
       expect(warn).toHaveBeenCalledWith('workspace-organize: archive refused', 'named', expect.any(Error))
     })
@@ -740,7 +938,7 @@ describe('GroupedBrowser archived rows', () => {
     await screen.findByText('named')
     await chooseViewOption(messages.showArchived)
     const row = document.querySelector('[data-row-key="session:gone"]') as Element
-    await userEvent.click(rowButtons(row)[0] as HTMLElement)
+    await userEvent.click(rowButton(row, messages.unarchive))
     await waitFor(() => {
       expect(warn).toHaveBeenCalledWith('workspace-organize: restore refused', 'gone', expect.any(Error))
     })
@@ -950,7 +1148,7 @@ describe('GroupedBrowser stop-and-archive consent', () => {
     render(<GroupedBrowser {...propsFor([workspaceView('repo', ['named', 'blank-current'])], [current, named], services)} />)
     await screen.findByText('named')
     const row = document.querySelector('[data-row-key="session:named"]') as Element
-    await userEvent.click(rowButtons(row)[0] as HTMLElement)
+    await userEvent.click(rowButton(row, messages.archiveSession))
     const dialog = await screen.findByRole('dialog', { hidden: true })
     expect(within(dialog).getByText(messages.activityTurn)).toBeDefined()
     expect(within(dialog).getByText(messages.activitySubagent(2))).toBeDefined()

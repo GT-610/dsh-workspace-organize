@@ -15,8 +15,10 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { Component, type ErrorInfo, type ReactNode } from 'react'
-// Load the slot-map and standard-hook augmentations the browser composes from.
+// Load the slot-map, the shared-menu service and the standard-hook augmentations
+// the browser composes from.
 import type {} from '@deepseek-ai/dsh-client-locale/client'
+import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
@@ -81,6 +83,36 @@ function createServices(ctx: Context): Services {
     }
     return service
   }
+  /** The shell's shared context-menu service, absent only outside the web shell. */
+  const menus = () => ctx.get('contextMenus')
+  /**
+   * The UI face for a verb whose failure the caller reports.
+   *
+   * It is the only path for these commands, not a preference: the UI layer also
+   * maintains the Host-side order and selection the shipped browser reads, while
+   * the pure controller behind it only writes the registry. A shell without it
+   * rejects, and the callers of these commands already report a rejection.
+   *
+   * Navigation that only changes what is on screen and the picker keep their
+   * degrade-to-a-warning path below: a missing service there is a missing
+   * surface, not a half-applied write.
+   */
+  const uiWorkspace = () => {
+    const service = ctx.get('uiWorkspace')
+    if (service === undefined) {
+      throw new Error('workspace-organize: the uiWorkspace service is unavailable')
+    }
+    return service
+  }
+  /**
+   * Pin or unpin one Session.
+   * @param pinned - whether to pin or unpin.
+   * @param sessionId - the Session to move in or out of the pin set.
+   */
+  const setPinned = async (pinned: boolean, sessionId: SessionId): Promise<void> => {
+    const ui = uiWorkspace()
+    await (pinned ? ui.pinSession(sessionId) : ui.unpinSession(sessionId))
+  }
 
   return {
     openSession: (sessionId: SessionId) => {
@@ -96,13 +128,11 @@ function createServices(ctx: Context): Services {
       // a draft until the operator types.
       ui.startSession(workspaceId)
     },
-    archiveSession: (sessionId: SessionId, options?: { stopActivity?: boolean }) => {
-      const ui = ctx.get('uiWorkspace')
-      return ui !== undefined ? ui.archiveSession(sessionId, options) : workspaces().archiveSession(sessionId, options)
+    archiveSession: async (sessionId: SessionId, options?: { stopActivity?: boolean }) => {
+      await uiWorkspace().archiveSession(sessionId, options)
     },
-    unarchiveSession: (sessionId: SessionId) => {
-      const ui = ctx.get('uiWorkspace')
-      return ui !== undefined ? ui.unarchiveSession(sessionId) : workspaces().unarchiveSession(sessionId)
+    unarchiveSession: async (sessionId: SessionId) => {
+      await uiWorkspace().unarchiveSession(sessionId)
     },
     renameWorkspace: (workspaceId: WorkspaceId, title: string) =>
       workspaces().rename(workspaceId, title).then(() => undefined),
@@ -133,6 +163,29 @@ function createServices(ctx: Context): Services {
       }
       return ui.pickDirectory()
     },
+    openSessionMenu: (target, at) => {
+      const service = menus()
+      if (service === undefined) { unavailable('openSessionMenu'); return }
+      // No button instance: the row claimed a gesture, not a toggle control, so
+      // a second right-click on the same point is what closes this — the
+      // repeated-gesture rule the shipped row follows. The strip's ⋯ button
+      // closes through `closeSessionMenu` instead.
+      service.open({ kind: 'session', value: target }, at)
+    },
+    closeSessionMenu: () => { menus()?.close() },
+    sessionMenuOn: () => {
+      // `active` answers null rather than undefined when nothing is open.
+      const target = menus()?.active.getSnapshot()
+      return target?.kind === 'session' ? target.value.sessionId : null
+    },
+    subscribeSessionMenu: (listener) => {
+      const service = menus()
+      // A shell without the service never changes the answer, so there is
+      // nothing to subscribe to and no later change to miss.
+      return service === undefined ? () => undefined : service.active.subscribe(listener)
+    },
+    pinSession: (sessionId: SessionId) => setPinned(true, sessionId),
+    unpinSession: (sessionId: SessionId) => setPinned(false, sessionId),
   }
 }
 

@@ -13,7 +13,7 @@ import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session/c
 import type { Messages, TimeBucket } from './i18n.ts'
 
 /** State a row's leading dot can be in, in the shipped primitive's vocabulary. */
-export type RowState = 'idle' | 'warning' | 'ongoing' | 'done'
+type RowState = 'idle' | 'warning' | 'ongoing' | 'done'
 
 /**
  * Archived-row visibility, in the shipped vocabulary: hide them, show them
@@ -22,7 +22,7 @@ export type RowState = 'idle' | 'warning' | 'ongoing' | 'done'
 export type ArchivedFilter = 'default' | 'show' | 'only'
 
 /** One row's leading dot plus the text that replaces its timestamp. */
-export interface RowStatus {
+interface RowStatus {
   /** Which dot to paint. */
   state: RowState
   /** Short status text for the trailing cell; absent when the timestamp stands. */
@@ -92,33 +92,46 @@ export function sessionShown(
  * Put surviving rows in the browser's render order.
  *
  * One rule serves every listing: the retained **blank placeholder** leads,
- * archived rows trail the live ones — where the shipped manual order keeps them
- * — and each partition keeps the caller's order. Because it holds for search
- * results too, a match from the archive never outranks a live one.
+ * pinned rows follow it, archived rows trail the live ones — where the shipped
+ * manual order keeps them — and each remaining partition keeps the caller's
+ * order. Because it holds for search results too, a match from the archive
+ * never outranks a live one.
  *
  * Only a blank placeholder is hoisted: the main view also retains an opened
  * ordinary Session, and the shipped `sectionMembers` leaves it in place.
+ *
+ * The pinned block sorts by its own rank rather than the caller's order. That
+ * rank is the Host's pin listing, most recently pinned first, and it is the only
+ * place that fact exists: `pinSession` writes the Host pin set, while the
+ * per-account saved order the caller reads is deliberately left alone.
  * @param ids - ids that survived the visibility rule, in caller order.
  * @param list - sessions list snapshot, for the placeholder flag.
  * @param main - the retained session id.
  * @param archived - registry-global archive set.
- * @returns the same ids, placeholder first, archived last.
+ * @param pinned - registry-global pin set, ranked in Host order.
+ * @returns the same ids, placeholder first, pinned next, archived last.
  */
 function partitionRows(
   ids: readonly SessionId[],
   list: SessionListState,
   main: SessionId | undefined,
   archived: ReadonlySet<SessionId>,
+  pinned: ReadonlyMap<SessionId, number>,
 ): SessionId[] {
   const leading: SessionId[] = []
+  const fixed: SessionId[] = []
   const live: SessionId[] = []
   const spent: SessionId[] = []
   for (const id of ids) {
     if (id === main && list.byId[id]?.blank === true) leading.push(id)
     else if (archived.has(id)) spent.push(id)
+    else if (pinned.has(id)) fixed.push(id)
     else live.push(id)
   }
-  return [...leading, ...live, ...spent]
+  // A stable sort, so two ids the Host lists at the same rank keep the caller's
+  // order instead of depending on the engine's comparator behavior.
+  fixed.sort((left, right) => (pinned.get(left) ?? 0) - (pinned.get(right) ?? 0))
+  return [...leading, ...fixed, ...live, ...spent]
 }
 
 /** What one list derivation reads. */
@@ -135,6 +148,15 @@ export interface SessionSelection {
   query: string
   /** Archived-row visibility choice; omitted hides them. */
   archivedFilter?: ArchivedFilter
+  /**
+   * Registry-global pin set: membership decides what is pinned, the value is the
+   * rank that orders the pinned block (lower leads).
+   *
+   * The rank is the Host's pin listing — most recently pinned first — because
+   * pinning writes that set without rewriting any account's saved order. Omitted
+   * means nothing is pinned.
+   */
+  pinned?: ReadonlyMap<SessionId, number>
   /**
    * Copy a Session with no durable title displays, so search matches what the
    * row shows; omitted falls back to English `Untitled`.
@@ -165,11 +187,11 @@ function searchableTitle(row: SessionSummary, untitled: string): string {
  * its Workspace, matching the order `sectionMembers` gives placeholders in the
  * shipped tree.
  *
- * Two partitions apply to whatever the filter and query leave: the placeholder
- * leads, and archived rows trail the live ones — where the shipped manual order
- * keeps them. {@link partitionRows} owns both.
+ * The partitions are {@link partitionRows}'s: the placeholder leads, pinned rows
+ * come next in Host pin order, and archived rows trail the live ones — where the
+ * shipped manual order keeps them.
  * @param selection - the snapshots and query to read.
- * @returns visible session ids, placeholder first, archived last.
+ * @returns visible session ids, placeholder first, pinned next, archived last.
  */
 export function visibleSessionIds(selection: SessionSelection): SessionId[] {
   const {
@@ -179,6 +201,7 @@ export function visibleSessionIds(selection: SessionSelection): SessionId[] {
     archived,
     query,
     archivedFilter = 'default',
+    pinned = new Map<SessionId, number>(),
     untitled = 'Untitled',
   } = selection
   const shown = workspace.sessionIds
@@ -190,7 +213,13 @@ export function visibleSessionIds(selection: SessionSelection): SessionId[] {
         if (row === undefined) return false
         return searchableTitle(row, untitled).toLowerCase().includes(query)
       })
-  return partitionRows(matched, list, main, archived)
+  return partitionRows(matched, list, main, archived, pinned)
+}
+
+/** What one unowned-bucket derivation reads: a listing, minus the account. */
+interface UnownedSelection extends Omit<SessionSelection, 'workspace'> {
+  /** Authoritative Workspace membership: what the bucket subtracts. */
+  workspaces: readonly WorkspaceView[]
 }
 
 /**
@@ -206,26 +235,22 @@ export function visibleSessionIds(selection: SessionSelection): SessionId[] {
  * The order is the shipped bucket's own: newest first with Session identity as
  * the deterministic tie-break, since this plugin keeps no manual order. The
  * partitions are a Workspace listing's ({@link partitionRows}), so both read
- * alike: the retained placeholder leads, archived rows trail live ones, and
- * search narrows each without reordering it.
- * @param list - sessions list snapshot; its `ids` are the catalog's membership.
- * @param workspaces - authoritative Workspace membership.
- * @param main - the retained session id, from {@link mainSessionId}.
- * @param archived - registry-global archive set.
- * @param query - trimmed, lower-cased search query; empty lists everything.
- * @param archivedFilter - archived-row visibility choice; omitted hides them.
- * @param untitled - localized label for a Session with no stored title.
- * @returns visible unowned session ids, placeholder first, archived last.
+ * alike: the retained placeholder leads, pinned rows follow in Host pin order,
+ * archived rows trail live ones, and search narrows each without reordering it.
+ * @param selection - the snapshots and query to read.
+ * @returns visible unowned session ids, placeholder first, pinned next, archived last.
  */
-export function unownedSessionIds(
-  list: SessionListState,
-  workspaces: readonly WorkspaceView[],
-  main: SessionId | undefined,
-  archived: ReadonlySet<SessionId>,
-  query: string,
-  archivedFilter: ArchivedFilter = 'default',
-  untitled = 'Untitled',
-): SessionId[] {
+export function unownedSessionIds(selection: UnownedSelection): SessionId[] {
+  const {
+    list,
+    workspaces,
+    main,
+    archived,
+    query,
+    archivedFilter = 'default',
+    pinned = new Map<SessionId, number>(),
+    untitled = 'Untitled',
+  } = selection
   const accounted = new Set<SessionId>()
   for (const workspace of workspaces) {
     for (const id of workspace.sessionIds) accounted.add(id)
@@ -246,7 +271,7 @@ export function unownedSessionIds(
       if (at !== other) return other - at
       return left < right ? -1 : left > right ? 1 : 0
     })
-  return partitionRows(shown, list, main, archived)
+  return partitionRows(shown, list, main, archived, pinned)
 }
 
 /**
@@ -334,7 +359,7 @@ export function rowStatus(
 }
 
 /** How much of a group is moving, and how much is waiting on the operator. */
-export interface GroupRollUp {
+interface GroupRollUp {
   /** Sessions running right now, archived rows excluded. */
   running: number
   /** Sessions blocked on a user interaction, archived rows excluded. */
