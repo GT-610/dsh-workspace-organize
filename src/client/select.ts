@@ -13,7 +13,7 @@ import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session/c
 import type { Messages, TimeBucket } from './i18n.ts'
 
 /** State a row's leading dot can be in, in the shipped primitive's vocabulary. */
-export type RowState = 'idle' | 'warning' | 'ongoing' | 'done'
+type RowState = 'idle' | 'warning' | 'ongoing' | 'done'
 
 /**
  * Archived-row visibility, in the shipped vocabulary: hide them, show them
@@ -22,7 +22,7 @@ export type RowState = 'idle' | 'warning' | 'ongoing' | 'done'
 export type ArchivedFilter = 'default' | 'show' | 'only'
 
 /** One row's leading dot plus the text that replaces its timestamp. */
-export interface RowStatus {
+interface RowStatus {
   /** Which dot to paint. */
   state: RowState
   /** Short status text for the trailing cell; absent when the timestamp stands. */
@@ -217,7 +217,7 @@ export function visibleSessionIds(selection: SessionSelection): SessionId[] {
 }
 
 /** What one unowned-bucket derivation reads: a listing, minus the account. */
-export interface UnownedSelection extends Omit<SessionSelection, 'workspace'> {
+interface UnownedSelection extends Omit<SessionSelection, 'workspace'> {
   /** Authoritative Workspace membership: what the bucket subtracts. */
   workspaces: readonly WorkspaceView[]
 }
@@ -359,7 +359,7 @@ export function rowStatus(
 }
 
 /** How much of a group is moving, and how much is waiting on the operator. */
-export interface GroupRollUp {
+interface GroupRollUp {
   /** Sessions running right now, archived rows excluded. */
   running: number
   /** Sessions blocked on a user interaction, archived rows excluded. */

@@ -29,7 +29,7 @@ import type { OrganizeBrowserProps } from './contract.ts'
 import type { Messages } from './i18n.ts'
 
 /** One row's strip: which Session it belongs to, and what its buttons do. */
-export interface SessionRowActionsProps {
+interface SessionRowActionsProps {
   /** Session the row shows. */
   sessionId: SessionId
   /** Whether the row is archived, which swaps archive for restore. */
