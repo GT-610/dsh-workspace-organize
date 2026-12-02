@@ -11,6 +11,7 @@ A DSH plugin that groups sidebar workspaces into named groups and browses them a
 - **Three-level browsing.** Group → workspace → session. Row heights, type scale, and icons match the shipped sidebar, as does disclosure behavior; theming and menu appearance track the shell.
 - **Groups live on their own.** Groups are their own document, separate from the official workspace registry. Nothing about a workspace or session changes unless you ask for it.
 - **Rows follow the shipped rules.** Only the blank session the main view currently holds is shown, labeled "New Session"; subagent sessions get no row of their own and only their running count reaches the parent; sessions with no workspace go to "Ungrouped sessions" and stay openable.
+- **Session actions are DSH's own.** A session row opens the shell's shared context menu, so pin/unpin, rename, fork, copy session ID, archive/restore — and any session row another installed plugin contributes — are the verbs the shipped sidebar offers, with the shell's own dialogs and notices. Pinned rows lead their workspace (the retained New Session placeholder still leads) and carry a pin marker.
 - **Archive and restore.** In the default view, archiving removes the row from the list and its trailing button becomes "Restore from archive". The view menu switches between hidden, all, and archived-only, remembers the choice, and keeps archived rows visible in the last two.
 - **Running work is protected.** When a session still has a running turn, subagent, job, or reminder, the plugin lists the running work and stops it only after confirmation. A group confirmation acts only on what it counted.
 - **Group-level bulk actions.** Archive every session in a group or delete every workspace in it. The archive count covers only sessions that will actually be archived, excluding archived, blank, and subagent sessions; the delete count covers workspaces.
@@ -74,7 +75,9 @@ After that, run `pnpm dev` (`tsdown --watch`). A Client change needs only a page
 | Move a workspace into a group | Workspace row ⋯ → Move to group → pick one |
 | Move a workspace out of its group | Workspace row ⋯ → Move out of group (only while it is in one) |
 | Start a session in a workspace | Workspace row ⋯ or the trailing new-session button |
-| Archive / restore one session | Trailing archive button on the session row, or its context menu |
+| Pin / unpin a session | Trailing pin button on the session row, or its ⋯ / context menu |
+| Rename / fork / copy a session ID | Session row ⋯ / context menu (DSH's own rows) |
+| Archive / restore one session | Trailing archive button on the session row, or its ⋯ / context menu |
 | See archived sessions | Header view-options button → All sessions (show archived) / Only archived sessions |
 | Expand / collapse everything | Header view-options button → Expand all / Collapse all |
 | Search sessions by title | Header magnifier |
@@ -82,7 +85,7 @@ After that, run `pnpm dev` (`tsdown --watch`). A Client change needs only a page
 ## Data and privacy
 
 - The group document exists in two places: `$DSH_HOME/storages/workspace-organize-groups.json` on the Host and a localStorage mirror in the browser. Every save writes the mirror first and the Host copy wins on load — an edit the Host refused needs the retry control, or a reload drops it.
-- The archive and pin state is official. The plugin only calls the official archive and restore operations.
+- The archive and pin state is official. The plugin only calls the official archive, restore, pin, and unpin operations; the rows inside a session's menu run in the shell itself.
 - Writes use a temporary file plus `rename`, behind a serialized chain. Writes check `Sec-Fetch-Site` / `Origin`, accepting a request with neither header as a non-browser call. Reads are unauthenticated, so keep the Host bound to a loopback address.
 - The document is capped at 200 groups, 500 workspaces per group, and 2,000 members total. Invalid documents are rejected whole, unknown fields dropped, and duplicate members removed. A body over 2 MiB gets `413`; a parse or validation failure gets `400`.
 
@@ -105,7 +108,7 @@ The shipped entry stays registered, so its child slots survive; this plugin wins
 src/index.ts              Host entry: registers the route and nothing else
 src/host/                 write fence, body reader, document store
 src/shared/contract.ts    types and validator used by both halves
-src/client/               slot registration, tree and menus, derivations, transport, i18n, styles
+src/client/               slot registration, tree and menus, row actions, derivations, transport, i18n, styles
 tests/                    unit, route and jsdom component tests
 ```
 
@@ -131,7 +134,8 @@ pnpm check        # all of the above
 
 - Copy follows the DSH language setting; switching languages needs no reload.
 - Web half only. The desktop shell and a browser behave the same.
-- Coexists with right-click plugins. Shadowing does not render the official session-row seats, so pin, fork, and copy-ID rows do not appear in the grouped tree; the plugin provides its own archive and rename rows.
+- Coexists with right-click plugins. Shadowing does not render the official session-row child seats, so another plugin's **hover buttons** and **row decorations** do not appear on grouped rows; **menus** do, because a session row opens the shell's shared context menu, which carries every official and third-party contribution.
+- The trailing archive and pin buttons are the plugin's own restatement of the shipped pair, shown only when the same peer access the shipped buttons check allows them.
 
 ## License
 

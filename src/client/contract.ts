@@ -25,6 +25,14 @@ export function asWorkspaceId(value: string): WorkspaceId {
   return value as WorkspaceId
 }
 
+/** One Session as the shell's shared context menu addresses it. */
+export interface SessionMenuTarget {
+  /** Session the gesture captured. */
+  sessionId: SessionId
+  /** Stored title; the shell's own rows fall back to it when they need a name. */
+  displayTitle: string
+}
+
 /**
  * The official operations the browser drives.
  *
@@ -50,6 +58,33 @@ export interface Services {
   createWorkspace: (input: { path: string }) => Promise<WorkspaceView>
   /** Ask the environment for a directory, or `null` when it has no picker. */
   pickDirectory: () => Promise<string | null>
+  /**
+   * Open the shell's shared context menu for one Session at a viewport point.
+   *
+   * The menu is resolved by the shell from every registered `session`
+   * contribution, which is what keeps a grouped row's verbs the same set the
+   * shipped browser offers — pin, rename, fork, copy id, archive — and brings
+   * whatever other installed plugins contribute. The shell also owns the
+   * dialogs and notices those rows raise, so this plugin implements none of them
+   * twice.
+   */
+  openSessionMenu: (target: SessionMenuTarget, at: { x: number; y: number }) => void
+  /** Dismiss the shared context menu, whenever it is open. */
+  closeSessionMenu: () => void
+  /**
+   * The Session the shared context menu currently addresses, if any.
+   *
+   * A row keeps its action strip visible while the shared popup belongs to it,
+   * exactly as the shipped row does. The value is a plain id so it can be read
+   * through `useSyncExternalStore` without an unstable snapshot.
+   */
+  sessionMenuOn: () => SessionId | null
+  /** Subscribe to changes of {@link Services.sessionMenuOn}. */
+  subscribeSessionMenu: (listener: () => void) => () => void
+  /** Pin a Session ahead of unpinned ones. */
+  pinSession: (sessionId: SessionId) => Promise<void>
+  /** Remove a Session's pin, leaving its saved positions alone. */
+  unpinSession: (sessionId: SessionId) => Promise<void>
 }
 
 /** The business face this entry injects into its own registration. */

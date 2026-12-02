@@ -15,8 +15,10 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { Component, type ErrorInfo, type ReactNode } from 'react'
-// Load the slot-map and standard-hook augmentations the browser composes from.
+// Load the slot-map, the shared-menu service and the standard-hook augmentations
+// the browser composes from.
 import type {} from '@deepseek-ai/dsh-client-locale/client'
+import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
@@ -81,6 +83,29 @@ function createServices(ctx: Context): Services {
     }
     return service
   }
+  /** The shell's shared context-menu service, absent only outside the web shell. */
+  const menus = () => ctx.get('contextMenus')
+  /**
+   * Pin or unpin through the UI layer, which also fronts the Session in the
+   * Host-side order the shipped browser reads.
+   *
+   * The pure controller is the fallback: a shell that exposes only it still pins
+   * and unpins, it just leaves the pinned Session where its account put it. The
+   * method — not the service — is what proves the capability, so probing both
+   * faces keeps one absent method from turning the action into a no-op.
+   * @param pinned - whether to pin or unpin.
+   * @param sessionId - the Session to move in or out of the pin set.
+   */
+  const setPinned = async (pinned: boolean, sessionId: SessionId): Promise<void> => {
+    const ui = ctx.get('uiWorkspace')
+    const viaUi = (pinned ? ui?.pinSession : ui?.unpinSession)?.bind(ui)
+    if (viaUi !== undefined) {
+      await viaUi(sessionId)
+      return
+    }
+    const service = workspaces()
+    await (pinned ? service.pinSession(sessionId) : service.unpinSession(sessionId))
+  }
 
   return {
     openSession: (sessionId: SessionId) => {
@@ -133,6 +158,28 @@ function createServices(ctx: Context): Services {
       }
       return ui.pickDirectory()
     },
+    openSessionMenu: (target, at) => {
+      const service = menus()
+      if (service === undefined) { unavailable('openSessionMenu'); return }
+      // No button instance: this is a gesture the row claimed, so the shared
+      // popup's own repeated-gesture check is what closes it, exactly as a
+      // right-click on a shipped row behaves.
+      service.open({ kind: 'session', value: target }, at)
+    },
+    closeSessionMenu: () => { menus()?.close() },
+    sessionMenuOn: () => {
+      // `active` answers null rather than undefined when nothing is open.
+      const target = menus()?.active.getSnapshot()
+      return target?.kind === 'session' ? target.value.sessionId : null
+    },
+    subscribeSessionMenu: (listener) => {
+      const service = menus()
+      // A shell without the service never changes the answer, so there is
+      // nothing to subscribe to and no later change to miss.
+      return service === undefined ? () => undefined : service.active.subscribe(listener)
+    },
+    pinSession: (sessionId: SessionId) => setPinned(true, sessionId),
+    unpinSession: (sessionId: SessionId) => setPinned(false, sessionId),
   }
 }
 

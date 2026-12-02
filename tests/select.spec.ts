@@ -187,6 +187,43 @@ describe('visibleSessionIds render order', () => {
     expect(ids).toEqual(['a', 'b', 'c'])
   })
 
+  it('fronts pinned rows in Host pin order, still behind the placeholder', () => {
+    // The account's own order runs newest first, and the pin rank deliberately
+    // contradicts it: pinning writes the Host's pin set and leaves that saved
+    // order alone, so the rank is the only thing that can move the row.
+    const current = row('blank-current', { blank: true, retainedBy: { mainView: 1 } as SessionSummary['retainedBy'] })
+    const newest = row('newest')
+    const oldest = row('oldest')
+    const sessions = list([current, newest, oldest])
+    const base = {
+      list: sessions,
+      workspace: workspace('repo', ['newest', 'oldest', 'blank-current']),
+      main: mainSessionId(sessions),
+      archived: new Set<SessionId>(),
+      query: '',
+    }
+    expect(visibleSessionIds(base)).toEqual(['blank-current', 'newest', 'oldest'])
+    const pinned = new Map([[id('oldest'), 0], [id('newest'), 1]])
+    expect(visibleSessionIds({ ...base, pinned })).toEqual(['blank-current', 'oldest', 'newest'])
+  })
+
+  it('does not front a pinned row that is archived', () => {
+    const gone = row('gone')
+    const live = row('live')
+    const sessions = list([live, gone])
+    const ids = visibleSessionIds({
+      list: sessions,
+      workspace: workspace('repo', ['live', 'gone']),
+      main: undefined,
+      archived: new Set([id('gone')]),
+      query: '',
+      archivedFilter: 'show',
+      pinned: new Map([[id('gone'), 0]]),
+    })
+    // The archive partition outranks the pin one: an archived row trails even
+    // while the filter shows it.
+    expect(ids).toEqual(['live', 'gone'])
+  })
 })
 
 describe('searchable title', () => {
@@ -207,10 +244,16 @@ describe('searchable title', () => {
   it('uses the same rule in the unowned bucket', () => {
     const untitled = row('loose', { title: undefined, displayTitle: 'elsewhere' })
     const sessions = list([untitled])
-    expect(unownedSessionIds(sessions, [], undefined, new Set(), 'untitled', 'default', 'Untitled'))
-      .toEqual([id('loose')])
-    expect(unownedSessionIds(sessions, [], undefined, new Set(), 'elsewhere', 'default', 'Untitled'))
-      .toEqual([])
+    const base = {
+      list: sessions,
+      workspaces: [],
+      main: undefined,
+      archived: new Set<SessionId>(),
+      query: 'untitled',
+      untitled: 'Untitled',
+    }
+    expect(unownedSessionIds(base)).toEqual([id('loose')])
+    expect(unownedSessionIds({ ...base, query: 'elsewhere' })).toEqual([])
   })
 })
 
@@ -276,19 +319,32 @@ describe('unownedSessionIds', () => {
   const unowned = (
     query = '',
     archivedFilter: ArchivedFilter = 'default',
-  ): readonly string[] => unownedSessionIds(
-    sessions,
-    [target],
-    mainSessionId(sessions),
-    new Set([id('loose-archived')]),
+  ): readonly string[] => unownedSessionIds({
+    list: sessions,
+    workspaces: [target],
+    main: mainSessionId(sessions),
+    archived: new Set([id('loose-archived')]),
     query,
     archivedFilter,
-  )
+  })
 
   it('lists only the sessions no workspace accounts for, newest first', () => {
     // `owned` belongs to the workspace, the spent draft is not a row at all, and
     // the two 80ms rows fall back to session identity.
     expect(unowned()).toEqual(['blank-current', 'loose-new', 'loose-tied', 'loose-old'])
+  })
+
+  it('fronts pinned rows here too, in Host pin order', () => {
+    // Same rule as a Workspace listing: the bucket derives its order from
+    // recency, so a pin has to outrank that or pinning would look inert here.
+    expect(unownedSessionIds({
+      list: sessions,
+      workspaces: [target],
+      main: mainSessionId(sessions),
+      archived: new Set([id('loose-archived')]),
+      query: '',
+      pinned: new Map([[id('loose-old'), 0]]),
+    })).toEqual(['blank-current', 'loose-old', 'loose-new', 'loose-tied'])
   })
 
   it('matches a query on the title, and never on a blank placeholder', () => {
@@ -310,7 +366,13 @@ describe('unownedSessionIds', () => {
 
   it('leaves a subagent child out of the bucket', () => {
     const child = row('loose-child', { origin: 'subagent', updatedAt: 60 })
-    expect(unownedSessionIds(list([child, owned]), [target], undefined, new Set(), '')).toEqual([])
+    expect(unownedSessionIds({
+      list: list([child, owned]),
+      workspaces: [target],
+      main: undefined,
+      archived: new Set(),
+      query: '',
+    })).toEqual([])
   })
 
   it('breaks a same-age tie by session id, not by catalog order', () => {
@@ -318,7 +380,13 @@ describe('unownedSessionIds', () => {
     // to the id, so the catalog's own order cannot be what decides.
     const same = { updatedAt: 5 }
     const catalog = list([row('c', same), row('b', same), row('a', same)])
-    expect(unownedSessionIds(catalog, [], undefined, new Set(), '')).toEqual([id('a'), id('b'), id('c')])
+    expect(unownedSessionIds({
+      list: catalog,
+      workspaces: [],
+      main: undefined,
+      archived: new Set(),
+      query: '',
+    })).toEqual([id('a'), id('b'), id('c')])
   })
 })
 

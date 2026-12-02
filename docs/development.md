@@ -95,8 +95,62 @@ booting, and give the whole thing its own port because the shell caches the
 client bundle per rev.
 
 In the page, a dispatched `new MouseEvent('contextmenu', { bubbles: true,
-clientX, clientY })` on a row is enough to open a card; a real Escape (CDP input)
-is what closes it, because the shipped `Menu` ignores synthesized keydowns.
+clientX, clientY })` on a row is enough to open a card. Dismissal is worth
+measuring rather than assuming: on the 0.2.2-rc.5 shell neither card — this
+plugin's own or the shared one — closes on Escape, and an outside press is what
+does it. The shipped `Menu` also ignores synthesized keydowns, so a jsdom
+`fireEvent.keyDown` proves nothing either way.
+
+## Session actions belong to the shell
+
+A grouped session row offers the shipped verbs by asking the shell for them
+instead of reimplementing them:
+
+```tsx
+const contextMenu = props.useContextMenu()
+…contextMenu.getTriggerProps({ kind: 'session', value: { sessionId, displayTitle } }, { onKeyDown })
+```
+
+`useContextMenu` is a **global** standard prop, provided by
+`dsh-client-ui-context-menu` through `ctx.slots.provideRoot`; importing
+`@deepseek-ai/dsh-client-ui-context-menu/client` is what types it. The binding
+claims the gesture (focus, `preventDefault`, `stopPropagation`), so it composes
+with any other right-click plugin exactly like a shipped row, and it opens the
+one shared popup. That popup resolves every registered `session` contribution:
+ui-workspace contributes pin, rename, fork, copy id and archive; other installed
+plugins contribute their own rows; and those rows raise the shell's dialogs and
+notices (`workspace.session-rename`, `workspace.session-archive`,
+`workspace.row-toast`) — all `shell.overlay` entries, which stay mounted while
+this browser shadows the sidebar.
+
+The ⋯ trigger is the one place the shared factory cannot be used. Shipped rows
+render `contextMenu.button` through `renderFactorySlot`, which only the declaring
+entry receives, and a shadowing entry gets none of the declared children. The row
+therefore calls `contextMenus.open(...)` itself, hangs the card off the trigger's
+bottom edge, and carries `data-context-menu-trigger` — the overlay's outside-press
+check looks for it, and without it pressing the trigger would dismiss the menu it
+is about to reopen. `contextMenus.active` is what keeps that row's action strip
+visible while the popup belongs to it.
+
+The trailing pair is the part that **must** be restated. `archive` (order 100)
+and `pin` (order 200) live in `sidebar.workspaces.session.row.action`, a child
+hole of the shadowed `single` slot, so they never render. `actions.tsx` rebuilds
+them in that order and asks `useSessionAccess` for the endpoints the shipped
+buttons ask (`workspace/archiveSession`, `workspace/unarchiveSession`,
+`workspace/pinSession`, `workspace/unpinSession`); a hook means a component, so
+the strip is one — the tree builds its rows in a map.
+
+## A pinned row needs a derived order
+
+`uiWorkspace.pinSession` writes the Host pin set and then fronts the Session in
+the *local* order the shipped browser keeps in its own view store. This plugin has
+no such store — it renders `WorkspaceView.sessionIds` — so a pin that is only
+stored would be invisible here. `partitionRows` therefore reads
+`pinnedSessionIds` as a **rank** (`Map<SessionId, number>`, most recently pinned
+first) and partitions: retained placeholder, pinned block in rank order, live
+rows, archived rows. The pinned block is the only partition whose order is not the
+caller's. A pinned row also carries the non-interactive marker the shipped row
+has, kept out of the strip so it never becomes a second control.
 
 ## Blank sessions
 

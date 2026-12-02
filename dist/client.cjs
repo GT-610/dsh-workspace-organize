@@ -23,6 +23,68 @@ function workspaceDisplayTitle(title, localizedDefault) {
 	return title === "default-workspace" ? localizedDefault : title;
 }
 //#endregion
+//#region src/client/actions.tsx
+/**
+* The hover buttons at the end of one Session row: archive (or restore), then
+* pin (or unpin).
+*
+* The shipped browser renders those two entries into
+* `sidebar.workspaces.session.row.action`, a child hole of the `single` slot this
+* plugin shadows. Declaring a hole's children is the declaring entry's job, and
+* the shipped browser never mounts here, so that strip never renders and the two
+* built-in entries are restated instead — in their shipped order (archive 100,
+* pin 200) and under their shipped glyphs.
+*
+* Each button asks the same `useSessionAccess` endpoint its shipped counterpart
+* asks, so a peer that may not act on the Session sees no control for it, and an
+* archived row offers no pin: pinning an archived Session is an operation the
+* shipped strip does not have either.
+*
+* A component rather than a helper of `Browser.tsx` because `useSessionAccess` is
+* a hook and the tree builds its rows in a map.
+*/
+/**
+* Render one Session row's quick-action buttons.
+*
+* A fragment, not a strip of its own: the row keeps the `dwo-actions` wrapper
+* around this and the menu trigger, because that wrapper is what the hover and
+* keyboard rules reveal as one unit.
+* @param props - the row's identity, its archived/pinned state, and its verbs.
+* @returns the allowed buttons, in the shipped strip's order.
+*/
+function SessionRowActions(props) {
+	const { sessionId, archived, pinned, messages, useSessionAccess, archive, restore, pin, unpin } = props;
+	const canArchive = useSessionAccess(sessionId, archived ? "workspace/unarchiveSession" : "workspace/archiveSession");
+	const canPin = !archived && useSessionAccess(sessionId, pinned ? "workspace/unpinSession" : "workspace/pinSession");
+	return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [canArchive && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tooltip, {
+		label: archived ? messages.unarchive : messages.archiveSession,
+		side: "bottom",
+		align: "end",
+		delayMs: 500,
+		portal: true,
+		children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+			type: "button",
+			className: "dwo-act-btn",
+			"aria-label": archived ? messages.unarchive : messages.archiveSession,
+			onClick: archived ? restore : archive,
+			children: archived ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconUnarchiveOutlineRegular, { size: 14 }) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconArchiveOutlineRegular, { size: 14 })
+		})
+	}), canPin && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tooltip, {
+		label: pinned ? messages.unpinSession : messages.pinSession,
+		side: "bottom",
+		align: "end",
+		delayMs: 500,
+		portal: true,
+		children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+			type: "button",
+			className: "dwo-act-btn",
+			"aria-label": pinned ? messages.unpinSession : messages.pinSession,
+			onClick: pinned ? unpin : pin,
+			children: pinned ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconPinFillRegular, { size: 14 }) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconPinOutlineRegular, { size: 14 })
+		})
+	})] });
+}
+//#endregion
 //#region src/client/i18n.ts
 /** Namespace this plugin owns in the Client locale registry. */
 const LOCALE_NS = "workspaceOrganize";
@@ -71,6 +133,10 @@ const EN_DICT = {
 	renameSession: "Rename session…",
 	archiveSession: "Archive session",
 	unarchive: "Restore from archive",
+	pinSession: "Pin session",
+	unpinSession: "Unpin session",
+	pinned: "Pinned",
+	sessionMenu: "Session menu",
 	renameGroup: "Rename group…",
 	archiveGroup: "Archive all sessions in group…",
 	deleteGroupWorkspaces: "Delete all workspaces in group…",
@@ -148,6 +214,10 @@ const ZH_DICT = {
 	renameSession: "重命名会话…",
 	archiveSession: "归档会话",
 	unarchive: "从归档恢复",
+	pinSession: "置顶会话",
+	unpinSession: "取消置顶",
+	pinned: "已置顶",
+	sessionMenu: "会话菜单",
 	renameGroup: "重命名分组…",
 	archiveGroup: "归档组内全部会话…",
 	deleteGroupWorkspaces: "删除组内全部工作区…",
@@ -646,27 +716,38 @@ function sessionShown(row, id, main, archived, archivedFilter = "default") {
 * Put surviving rows in the browser's render order.
 *
 * One rule serves every listing: the retained **blank placeholder** leads,
-* archived rows trail the live ones — where the shipped manual order keeps them
-* — and each partition keeps the caller's order. Because it holds for search
-* results too, a match from the archive never outranks a live one.
+* pinned rows follow it, archived rows trail the live ones — where the shipped
+* manual order keeps them — and each remaining partition keeps the caller's
+* order. Because it holds for search results too, a match from the archive
+* never outranks a live one.
 *
 * Only a blank placeholder is hoisted: the main view also retains an opened
 * ordinary Session, and the shipped `sectionMembers` leaves it in place.
+*
+* The pinned block sorts by its own rank rather than the caller's order. That
+* rank is the Host's pin listing, most recently pinned first, and it is the only
+* place that fact exists: `pinSession` writes the Host pin set, while the
+* per-account saved order the caller reads is deliberately left alone.
 * @param ids - ids that survived the visibility rule, in caller order.
 * @param list - sessions list snapshot, for the placeholder flag.
 * @param main - the retained session id.
 * @param archived - registry-global archive set.
-* @returns the same ids, placeholder first, archived last.
+* @param pinned - registry-global pin set, ranked in Host order.
+* @returns the same ids, placeholder first, pinned next, archived last.
 */
-function partitionRows(ids, list, main, archived) {
+function partitionRows(ids, list, main, archived, pinned) {
 	const leading = [];
+	const fixed = [];
 	const live = [];
 	const spent = [];
 	for (const id of ids) if (id === main && list.byId[id]?.blank === true) leading.push(id);
 	else if (archived.has(id)) spent.push(id);
+	else if (pinned.has(id)) fixed.push(id);
 	else live.push(id);
+	fixed.sort((left, right) => (pinned.get(left) ?? 0) - (pinned.get(right) ?? 0));
 	return [
 		...leading,
+		...fixed,
 		...live,
 		...spent
 	];
@@ -693,20 +774,20 @@ function searchableTitle(row, untitled) {
 * its Workspace, matching the order `sectionMembers` gives placeholders in the
 * shipped tree.
 *
-* Two partitions apply to whatever the filter and query leave: the placeholder
-* leads, and archived rows trail the live ones — where the shipped manual order
-* keeps them. {@link partitionRows} owns both.
+* The partitions are {@link partitionRows}'s: the placeholder leads, pinned rows
+* come next in Host pin order, and archived rows trail the live ones — where the
+* shipped manual order keeps them.
 * @param selection - the snapshots and query to read.
-* @returns visible session ids, placeholder first, archived last.
+* @returns visible session ids, placeholder first, pinned next, archived last.
 */
 function visibleSessionIds(selection) {
-	const { list, workspace, main, archived, query, archivedFilter = "default", untitled = "Untitled" } = selection;
+	const { list, workspace, main, archived, query, archivedFilter = "default", pinned = /* @__PURE__ */ new Map(), untitled = "Untitled" } = selection;
 	const shown = workspace.sessionIds.filter((id) => sessionShown(list.byId[id], id, main, archived, archivedFilter));
 	return partitionRows(query === "" ? shown : shown.filter((id) => {
 		const row = list.byId[id];
 		if (row === void 0) return false;
 		return searchableTitle(row, untitled).toLowerCase().includes(query);
-	}), list, main, archived);
+	}), list, main, archived, pinned);
 }
 /**
 * The sessions no Workspace accounts for, in render order.
@@ -721,18 +802,13 @@ function visibleSessionIds(selection) {
 * The order is the shipped bucket's own: newest first with Session identity as
 * the deterministic tie-break, since this plugin keeps no manual order. The
 * partitions are a Workspace listing's ({@link partitionRows}), so both read
-* alike: the retained placeholder leads, archived rows trail live ones, and
-* search narrows each without reordering it.
-* @param list - sessions list snapshot; its `ids` are the catalog's membership.
-* @param workspaces - authoritative Workspace membership.
-* @param main - the retained session id, from {@link mainSessionId}.
-* @param archived - registry-global archive set.
-* @param query - trimmed, lower-cased search query; empty lists everything.
-* @param archivedFilter - archived-row visibility choice; omitted hides them.
-* @param untitled - localized label for a Session with no stored title.
-* @returns visible unowned session ids, placeholder first, archived last.
+* alike: the retained placeholder leads, pinned rows follow in Host pin order,
+* archived rows trail live ones, and search narrows each without reordering it.
+* @param selection - the snapshots and query to read.
+* @returns visible unowned session ids, placeholder first, pinned next, archived last.
 */
-function unownedSessionIds(list, workspaces, main, archived, query, archivedFilter = "default", untitled = "Untitled") {
+function unownedSessionIds(selection) {
+	const { list, workspaces, main, archived, query, archivedFilter = "default", pinned = /* @__PURE__ */ new Map(), untitled = "Untitled" } = selection;
 	const accounted = /* @__PURE__ */ new Set();
 	for (const workspace of workspaces) for (const id of workspace.sessionIds) accounted.add(id);
 	return partitionRows(list.ids.filter((id) => !accounted.has(id) && sessionShown(list.byId[id], id, main, archived, archivedFilter)).filter((id) => {
@@ -745,7 +821,7 @@ function unownedSessionIds(list, workspaces, main, archived, query, archivedFilt
 		const other = list.byId[right]?.updatedAt ?? 0;
 		if (at !== other) return other - at;
 		return left < right ? -1 : left > right ? 1 : 0;
-	}), list, main, archived);
+	}), list, main, archived, pinned);
 }
 /**
 * Visible rows that actually hold something.
@@ -1003,6 +1079,7 @@ const STYLES = `
 .dwo-session-row .dwo-row-title { flex:1; margin:0 6px 0 var(--dsh-sidebar-label-gap,6px); }
 @media (hover:hover) { .dwo-session-row:hover .dwo-row-title { text-overflow:clip; } }
 .dwo-time { color:var(--dsw-alias-label-tertiary); flex:none; margin-inline-end:-1px; font-size:10px; line-height:16px; }
+.dwo-pin { color:var(--dsw-alias-label-tertiary); flex:none; align-items:center; margin-inline-start:6px; display:inline-flex; }
 .dwo-count { flex:none; font-size:10px; line-height:16px; color:var(--dsw-alias-label-tertiary); display:inline-flex; align-items:center; gap:4px; }
 .dwo-session-row.archived .dwo-row-title { color:var(--dsw-alias-label-caption); }
 .dwo-empty { color:var(--dsw-alias-label-tertiary); padding:16px 12px; font-size:13px; }
@@ -1014,14 +1091,15 @@ const STYLES = `
 .dwo-row.menu-open .dwo-actions { display:inline-flex; }
 @media (hover:hover) { .dwo-row:hover .dwo-actions { display:inline-flex; } }
 html[data-input-modality=keyboard] .dwo-session-row:focus-within .dwo-actions { display:inline-flex; }
-html[data-input-modality=keyboard] .dwo-session-row:focus-within .dwo-time { display:none; }
+html[data-input-modality=keyboard] .dwo-session-row:focus-within .dwo-time,
+html[data-input-modality=keyboard] .dwo-session-row:focus-within .dwo-pin { display:none; }
 html[data-input-modality=keyboard] .dwo-ws-row:focus-within .dwo-actions,
 html[data-input-modality=keyboard] .dwo-group-row:focus-within .dwo-actions { display:inline-flex; }
 html[data-input-modality=keyboard] .dwo-group-row:focus-within .dwo-count { display:none; }
 .dwo-act-btn { border-radius:var(--dsw-radius-xs); cursor:pointer; width:24px; height:24px; color:var(--dsw-alias-label-tertiary); background:0 0; border:none; flex:none; justify-content:center; align-items:center; margin:-4px; padding:0; display:inline-flex; }
 .dwo-act-btn:focus-visible { outline-offset:-2px; }
 @media (hover:hover) { .dwo-act-btn:hover { color:var(--dsw-alias-label-primary); } }
-@media (hover:hover) { .dwo-row:hover .dwo-time, .dwo-row.menu-open .dwo-time, .dwo-row:hover .dwo-count, .dwo-row.menu-open .dwo-count { display:none; } }
+@media (hover:hover) { .dwo-row:hover .dwo-time, .dwo-row.menu-open .dwo-time, .dwo-row:hover .dwo-pin, .dwo-row.menu-open .dwo-pin, .dwo-row:hover .dwo-count, .dwo-row.menu-open .dwo-count { display:none; } }
 @media (hover:none) {
   .dwo-actions { display:inline-flex; }
   .dwo-row .dwo-time, .dwo-row .dwo-count { display:none; }
@@ -1090,12 +1168,15 @@ function GroupedBrowser(props) {
 	const list = useSessions((snapshot) => snapshot);
 	const statuses = useSessionStatus((snapshot) => snapshot);
 	const panelActive = props.usePanelInfo((info) => info.activePanelId !== null);
+	const contextMenu = props.useContextMenu();
+	const sessionMenuOn = (0, react.useSyncExternalStore)(services.subscribeSessionMenu, services.sessionMenuOn);
 	const workspaces = workspaceSnapshot.items;
 	/** The title the shipped browser shows for one Workspace. */
 	const workspaceLabel = (workspace) => workspaceDisplayTitle(workspace.title, messages.defaultWorkspace);
 	const workspaceReady = workspaceSnapshot.phase === "ready" && workspaceSnapshot.state !== "loading";
 	const sessionReady = list.phase === "ready";
 	const archived = (0, react.useMemo)(() => new Set(workspaceSnapshot.archivedSessionIds), [workspaceSnapshot.archivedSessionIds]);
+	const pinned = (0, react.useMemo)(() => new Map(workspaceSnapshot.pinnedSessionIds.map((sessionId, rank) => [sessionId, rank])), [workspaceSnapshot.pinnedSessionIds]);
 	const [groups, setGroups] = (0, react.useState)(void 0);
 	const [query, setQuery] = (0, react.useState)("");
 	const [searchOpen, setSearchOpen] = (0, react.useState)(false);
@@ -1249,11 +1330,21 @@ function GroupedBrowser(props) {
 		const status = statuses.get(sessionId);
 		return (status?.running ?? list.byId[sessionId]?.running) === true || status?.pendingInteraction !== void 0 || runningSubagentCount(list, sessionId, statuses) > 0;
 	}, [list, statuses]);
-	const unowned = (0, react.useMemo)(() => unownedSessionIds(list, workspaces, main, archived, normalizedQuery, archivedFilter, messages.untitled), [
+	const unowned = (0, react.useMemo)(() => unownedSessionIds({
 		list,
 		workspaces,
 		main,
 		archived,
+		pinned,
+		query: normalizedQuery,
+		archivedFilter,
+		untitled: messages.untitled
+	}), [
+		list,
+		workspaces,
+		main,
+		archived,
+		pinned,
 		normalizedQuery,
 		archivedFilter,
 		messages.untitled
@@ -1268,11 +1359,20 @@ function GroupedBrowser(props) {
 	* hold a Session no Workspace owns at all? `show` hides no row the row rule
 	* keeps, so it is the widest view the bucket can ever have.
 	*/
-	const hasUnowned = (0, react.useMemo)(() => unownedSessionIds(list, workspaces, main, archived, "", "show").length > 0, [
+	const hasUnowned = (0, react.useMemo)(() => unownedSessionIds({
 		list,
 		workspaces,
 		main,
-		archived
+		archived,
+		pinned,
+		query: "",
+		archivedFilter: "show"
+	}).length > 0, [
+		list,
+		workspaces,
+		main,
+		archived,
+		pinned
 	]);
 	/**
 	* Whether the archived-only view holds an unowned row at all.
@@ -1281,11 +1381,20 @@ function GroupedBrowser(props) {
 	* no archived row would read as "the archive is empty". This asks the same
 	* derivation with the query cleared.
 	*/
-	const unownedArchived = (0, react.useMemo)(() => unownedSessionIds(list, workspaces, main, archived, "", "only").length > 0, [
+	const unownedArchived = (0, react.useMemo)(() => unownedSessionIds({
 		list,
 		workspaces,
 		main,
-		archived
+		archived,
+		pinned,
+		query: "",
+		archivedFilter: "only"
+	}).length > 0, [
+		list,
+		workspaces,
+		main,
+		archived,
+		pinned
 	]);
 	const persistExpansion = (0, react.useCallback)((next) => {
 		setExpansion(next);
@@ -1335,6 +1444,7 @@ function GroupedBrowser(props) {
 		workspace,
 		main,
 		archived,
+		pinned,
 		query: normalizedQuery,
 		archivedFilter,
 		untitled: messages.untitled
@@ -1342,6 +1452,7 @@ function GroupedBrowser(props) {
 		list,
 		main,
 		archived,
+		pinned,
 		normalizedQuery,
 		archivedFilter,
 		messages.untitled
@@ -1427,6 +1538,19 @@ function GroupedBrowser(props) {
 		services.unarchiveSession(sessionId).catch((error) => console.warn("workspace-organize: restore refused", sessionId, error));
 	};
 	/**
+	* Pin or unpin one Session.
+	*
+	* A refused pin leaves nothing else on screen to explain the silence — the
+	* only visible effect is the row failing to move — so the rejection is
+	* reported instead of dropped, the same reason the shipped strip raises a
+	* notice for it.
+	* @param sessionId - the Session to move in or out of the pin set.
+	* @param next - whether to pin or unpin.
+	*/
+	const setPinned = (sessionId, next) => {
+		(next ? services.pinSession(sessionId) : services.unpinSession(sessionId)).catch((error) => console.warn("workspace-organize: pin toggle refused", sessionId, error));
+	};
+	/**
 	* Open a row menu at a viewport point.
 	*
 	* The gesture is claimed on `contextmenu`, never on mousedown, so that it
@@ -1483,6 +1607,8 @@ function GroupedBrowser(props) {
 		const title = isBlank ? messages.blankSession : row.title || messages.untitled;
 		const status = rowStatus(statuses, sessionId, messages, row.running, runningSubagentCount(list, sessionId, statuses));
 		const key = `s:${sessionId}`;
+		const isPinned = !isArchived && pinned.has(sessionId);
+		const menuOpen = sessionMenuOn === sessionId;
 		const open = () => {
 			if (!isArchived) services.openSession(sessionId);
 		};
@@ -1491,28 +1617,19 @@ function GroupedBrowser(props) {
 			sessionId,
 			current: row.title ?? ""
 		});
-		const spec = () => ({
-			items: [isArchived ? {
-				id: "unarchive",
-				label: messages.unarchive,
-				icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconUnarchiveOutlineRegular, {})
-			} : {
-				id: "archive",
-				label: messages.archiveSession,
-				icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconArchiveOutlineRegular, {})
-			}, {
-				id: "rename",
-				label: messages.renameSession,
-				icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconEditOutlineRegular, {})
-			}],
-			actions: {
-				archive: () => archiveOne(sessionId),
-				unarchive: () => restoreOne(sessionId),
-				rename
-			}
-		});
+		const target = {
+			sessionId,
+			displayTitle: row.title ?? ""
+		};
+		/** Enter/Space on the row opens the Session; a child control keeps its own. */
+		const rowKeyDown = (event) => {
+			if (event.target !== event.currentTarget) return;
+			if (event.key !== "Enter" && event.key !== " ") return;
+			event.preventDefault();
+			open();
+		};
 		return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-			className: `dwo-row dwo-session-row${isArchived ? " archived" : ""}${menu?.rowKey === key ? " menu-open" : ""}`,
+			className: `dwo-row dwo-session-row${isArchived ? " archived" : ""}${menuOpen ? " menu-open" : ""}`,
 			role: "treeitem",
 			"data-row-key": `session:${sessionId}`,
 			"aria-level": level,
@@ -1521,14 +1638,14 @@ function GroupedBrowser(props) {
 			style: indent(depth),
 			tabIndex: 0,
 			onClick: open,
-			onKeyDown: (event) => {
-				if (event.target !== event.currentTarget) return;
-				if (event.key !== "Enter" && event.key !== " ") return;
-				event.preventDefault();
-				open();
-			},
 			onDoubleClick: isBlank ? void 0 : rename,
-			...isBlank ? { onContextMenu: (event) => event.preventDefault() } : menuProps(key, spec),
+			...isBlank ? {
+				onKeyDown: rowKeyDown,
+				onContextMenu: (event) => event.preventDefault()
+			} : contextMenu.getTriggerProps({
+				kind: "session",
+				value: target
+			}, { onKeyDown: rowKeyDown }),
 			children: [
 				/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 					className: "dwo-slot",
@@ -1542,10 +1659,20 @@ function GroupedBrowser(props) {
 					className: "dwo-time",
 					children: status.trailing ?? timeLabel(row.updatedAt, now, messages)
 				}),
-				!isBlank && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+				isPinned && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+					className: "dwo-pin",
+					role: "img",
+					"aria-label": messages.pinned,
+					title: messages.pinned,
+					children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconPinFillRegular, { size: 14 })
+				}),
+				!isBlank && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
 					className: "dwo-actions",
-					children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tooltip, {
-						label: isArchived ? messages.unarchive : messages.archiveSession,
+					onClick: (event) => {
+						event.stopPropagation();
+					},
+					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tooltip, {
+						label: messages.sessionMenu,
 						side: "bottom",
 						align: "end",
 						delayMs: 500,
@@ -1553,15 +1680,34 @@ function GroupedBrowser(props) {
 						children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
 							type: "button",
 							className: "dwo-act-btn",
-							"aria-label": isArchived ? messages.unarchive : messages.archiveSession,
+							"aria-label": messages.sessionMenu,
+							"aria-haspopup": "menu",
+							"aria-expanded": menuOpen,
+							"data-context-menu-trigger": "",
 							onClick: (event) => {
-								event.stopPropagation();
-								if (isArchived) restoreOne(sessionId);
-								else archiveOne(sessionId);
+								if (menuOpen) {
+									services.closeSessionMenu();
+									return;
+								}
+								const rect = event.currentTarget.getBoundingClientRect();
+								services.openSessionMenu(target, {
+									x: rect.left,
+									y: rect.bottom + 4
+								});
 							},
-							children: isArchived ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconUnarchiveOutlineRegular, { size: 16 }) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconArchiveOutlineRegular, { size: 16 })
+							children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconEllipsisOutlineRegular, { size: 16 })
 						})
-					})
+					}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(SessionRowActions, {
+						sessionId,
+						archived: isArchived,
+						pinned: isPinned,
+						messages,
+						useSessionAccess: props.useSessionAccess,
+						archive: () => archiveOne(sessionId),
+						restore: () => restoreOne(sessionId),
+						pin: () => setPinned(sessionId, true),
+						unpin: () => setPinned(sessionId, false)
+					})]
 				})
 			]
 		}, key);
@@ -2389,6 +2535,29 @@ function createServices(ctx) {
 		if (service === void 0) throw new Error("workspace-organize: the workspaces service is unavailable");
 		return service;
 	};
+	/** The shell's shared context-menu service, absent only outside the web shell. */
+	const menus = () => ctx.get("contextMenus");
+	/**
+	* Pin or unpin through the UI layer, which also fronts the Session in the
+	* Host-side order the shipped browser reads.
+	*
+	* The pure controller is the fallback: a shell that exposes only it still pins
+	* and unpins, it just leaves the pinned Session where its account put it. The
+	* method — not the service — is what proves the capability, so probing both
+	* faces keeps one absent method from turning the action into a no-op.
+	* @param pinned - whether to pin or unpin.
+	* @param sessionId - the Session to move in or out of the pin set.
+	*/
+	const setPinned = async (pinned, sessionId) => {
+		const ui = ctx.get("uiWorkspace");
+		const viaUi = (pinned ? ui?.pinSession : ui?.unpinSession)?.bind(ui);
+		if (viaUi !== void 0) {
+			await viaUi(sessionId);
+			return;
+		}
+		const service = workspaces();
+		await (pinned ? service.pinSession(sessionId) : service.unpinSession(sessionId));
+	};
 	return {
 		openSession: (sessionId) => {
 			const ui = ctx.get("uiWorkspace");
@@ -2430,7 +2599,31 @@ function createServices(ctx) {
 				return Promise.resolve(null);
 			}
 			return ui.pickDirectory();
-		}
+		},
+		openSessionMenu: (target, at) => {
+			const service = menus();
+			if (service === void 0) {
+				unavailable("openSessionMenu");
+				return;
+			}
+			service.open({
+				kind: "session",
+				value: target
+			}, at);
+		},
+		closeSessionMenu: () => {
+			menus()?.close();
+		},
+		sessionMenuOn: () => {
+			const target = menus()?.active.getSnapshot();
+			return target?.kind === "session" ? target.value.sessionId : null;
+		},
+		subscribeSessionMenu: (listener) => {
+			const service = menus();
+			return service === void 0 ? () => void 0 : service.active.subscribe(listener);
+		},
+		pinSession: (sessionId) => setPinned(true, sessionId),
+		unpinSession: (sessionId) => setPinned(false, sessionId)
 	};
 }
 /**

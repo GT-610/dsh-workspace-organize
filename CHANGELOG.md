@@ -6,6 +6,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Session rows in the grouped tree now carry DSH's own session actions. A row's
+  ⋯ trigger and its right-click open the shell's shared context menu, so pin,
+  unpin, rename, fork, copy session ID and archive/restore are the same rows the
+  shipped sidebar offers — with the shell's dialogs, running-work confirmation
+  and notices — and session rows contributed by other installed plugins appear
+  too. The trailing strip gains pin/unpin next to archive/restore, both gated by
+  the same peer access the shipped buttons check.
+- Pinned sessions lead their workspace (or the ungrouped bucket) in Host pin
+  order, behind the retained New Session placeholder, and show the shipped pin
+  marker. Before this a pin could not be seen or made from the grouped tree at
+  all.
+
 ### Changed
 
 - Both workflows move to `actions/checkout@v7`, `actions/setup-node@v7` and
