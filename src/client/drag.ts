@@ -56,15 +56,6 @@ function sameMembers(left: readonly string[], right: readonly string[]): boolean
   return left.length === right.length && left.every((id, index) => id === right[index])
 }
 
-/** Whether two documents are structurally identical, group order included. */
-function sameGroups(left: readonly WorkspaceGroup[], right: readonly WorkspaceGroup[]): boolean {
-  return left.length === right.length && left.every((group, index) => {
-    const other = right[index]
-    return other !== undefined && group.id === other.id && group.name === other.name
-      && sameMembers(group.workspaceIds, other.workspaceIds)
-  })
-}
-
 /** Every group with `workspaceId` removed from its member list. */
 function withoutWorkspace(groups: readonly WorkspaceGroup[], workspaceId: string): WorkspaceGroup[] {
   return groups.map((group) => {
@@ -77,10 +68,9 @@ function withoutWorkspace(groups: readonly WorkspaceGroup[], workspaceId: string
  * Apply one drop to the group document.
  *
  * One pass resolves source and destination together, so a cross-group move can
- * never leave the Workspace listed twice. The source is removed before the
- * insert anchor is looked up: the target's index in the shortened list is what
- * makes "after the row below me" mean the same thing whether the source sat
- * above or below it.
+ * never leave the Workspace listed twice. Each branch compares only the member
+ * list it would rewrite: a no-op drop returns `undefined`, and the document
+ * does not need a second full scan to notice that.
  * @param groups - the current document's groups.
  * @param workspaceId - the Workspace being dragged.
  * @param drop - where it was released.
@@ -94,40 +84,35 @@ export function applyWorkspaceDrop(
 ): WorkspaceGroup[] | undefined {
   if (drop.kind === 'ungrouped') {
     if (!groups.some(group => group.workspaceIds.includes(workspaceId))) return undefined
-    const next = withoutWorkspace(groups, workspaceId)
-    return sameGroups(next, groups) ? undefined : next
+    return withoutWorkspace(groups, workspaceId)
   }
 
   if (drop.kind === 'group') {
     const target = groups.find(group => group.id === drop.groupId)
     if (target === undefined) return undefined
-    const next = withoutWorkspace(groups, workspaceId).map(group => (
+    // The only append that changes nothing is one that takes the group's own
+    // last member and leaves no copy of it in another group.
+    const elsewhere = groups.some(group => group.id !== target.id && group.workspaceIds.includes(workspaceId))
+    if (!elsewhere && target.workspaceIds.at(-1) === workspaceId) return undefined
+    return withoutWorkspace(groups, workspaceId).map(group => (
       group.id === drop.groupId ? { ...group, workspaceIds: [...group.workspaceIds, workspaceId] } : group
     ))
-    return sameGroups(next, groups) ? undefined : next
   }
 
   if (drop.workspaceId === workspaceId) return undefined
   const target = groups.find(group => group.id === drop.groupId)
   if (target === undefined || !target.workspaceIds.includes(drop.workspaceId)) return undefined
-  const shortened = withoutWorkspace(groups, workspaceId)
-  const destination = shortened.find(group => group.id === drop.groupId)
-  if (destination === undefined) return undefined
-  const anchor = destination.workspaceIds.indexOf(drop.workspaceId)
-  if (anchor === -1) return undefined
+  // Remove the source before reading the anchor: the anchor's index in the
+  // shortened list is what makes "after the row below me" mean the same thing
+  // whether the source sat above or below it.
+  const members = target.workspaceIds.filter(id => id !== workspaceId)
+  const anchor = members.indexOf(drop.workspaceId)
   const index = drop.half === 'before' ? anchor : anchor + 1
-  const next = shortened.map((group) => {
-    if (group.id !== drop.groupId) return group
-    return {
-      ...group,
-      workspaceIds: [
-        ...group.workspaceIds.slice(0, index),
-        workspaceId,
-        ...group.workspaceIds.slice(index),
-      ],
-    }
-  })
-  return sameGroups(next, groups) ? undefined : next
+  const next = [...members.slice(0, index), workspaceId, ...members.slice(index)]
+  if (sameMembers(next, target.workspaceIds)) return undefined
+  return withoutWorkspace(groups, workspaceId).map(group => (
+    group.id === drop.groupId ? { ...group, workspaceIds: next } : group
+  ))
 }
 
 /**

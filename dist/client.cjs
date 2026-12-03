@@ -534,13 +534,6 @@ function sameWorkspaceDrop(left, right) {
 function sameMembers(left, right) {
 	return left.length === right.length && left.every((id, index) => id === right[index]);
 }
-/** Whether two documents are structurally identical, group order included. */
-function sameGroups(left, right) {
-	return left.length === right.length && left.every((group, index) => {
-		const other = right[index];
-		return other !== void 0 && group.id === other.id && group.name === other.name && sameMembers(group.workspaceIds, other.workspaceIds);
-	});
-}
 /** Every group with `workspaceId` removed from its member list. */
 function withoutWorkspace(groups, workspaceId) {
 	return groups.map((group) => {
@@ -555,10 +548,9 @@ function withoutWorkspace(groups, workspaceId) {
 * Apply one drop to the group document.
 *
 * One pass resolves source and destination together, so a cross-group move can
-* never leave the Workspace listed twice. The source is removed before the
-* insert anchor is looked up: the target's index in the shortened list is what
-* makes "after the row below me" mean the same thing whether the source sat
-* above or below it.
+* never leave the Workspace listed twice. Each branch compares only the member
+* list it would rewrite: a no-op drop returns `undefined`, and the document
+* does not need a second full scan to notice that.
 * @param groups - the current document's groups.
 * @param workspaceId - the Workspace being dragged.
 * @param drop - where it was released.
@@ -568,38 +560,33 @@ function withoutWorkspace(groups, workspaceId) {
 function applyWorkspaceDrop(groups, workspaceId, drop) {
 	if (drop.kind === "ungrouped") {
 		if (!groups.some((group) => group.workspaceIds.includes(workspaceId))) return void 0;
-		const next = withoutWorkspace(groups, workspaceId);
-		return sameGroups(next, groups) ? void 0 : next;
+		return withoutWorkspace(groups, workspaceId);
 	}
 	if (drop.kind === "group") {
-		if (groups.find((group) => group.id === drop.groupId) === void 0) return void 0;
-		const next = withoutWorkspace(groups, workspaceId).map((group) => group.id === drop.groupId ? {
+		const target = groups.find((group) => group.id === drop.groupId);
+		if (target === void 0) return void 0;
+		if (!groups.some((group) => group.id !== target.id && group.workspaceIds.includes(workspaceId)) && target.workspaceIds.at(-1) === workspaceId) return void 0;
+		return withoutWorkspace(groups, workspaceId).map((group) => group.id === drop.groupId ? {
 			...group,
 			workspaceIds: [...group.workspaceIds, workspaceId]
 		} : group);
-		return sameGroups(next, groups) ? void 0 : next;
 	}
 	if (drop.workspaceId === workspaceId) return void 0;
 	const target = groups.find((group) => group.id === drop.groupId);
 	if (target === void 0 || !target.workspaceIds.includes(drop.workspaceId)) return void 0;
-	const shortened = withoutWorkspace(groups, workspaceId);
-	const destination = shortened.find((group) => group.id === drop.groupId);
-	if (destination === void 0) return void 0;
-	const anchor = destination.workspaceIds.indexOf(drop.workspaceId);
-	if (anchor === -1) return void 0;
+	const members = target.workspaceIds.filter((id) => id !== workspaceId);
+	const anchor = members.indexOf(drop.workspaceId);
 	const index = drop.half === "before" ? anchor : anchor + 1;
-	const next = shortened.map((group) => {
-		if (group.id !== drop.groupId) return group;
-		return {
-			...group,
-			workspaceIds: [
-				...group.workspaceIds.slice(0, index),
-				workspaceId,
-				...group.workspaceIds.slice(index)
-			]
-		};
-	});
-	return sameGroups(next, groups) ? void 0 : next;
+	const next = [
+		...members.slice(0, index),
+		workspaceId,
+		...members.slice(index)
+	];
+	if (sameMembers(next, target.workspaceIds)) return void 0;
+	return withoutWorkspace(groups, workspaceId).map((group) => group.id === drop.groupId ? {
+		...group,
+		workspaceIds: next
+	} : group);
 }
 /**
 * The before/after half of a row the pointer is in.
