@@ -155,11 +155,13 @@ has, kept out of the strip so it never becomes a second control.
 ## Workspace drag is HTML5 drag and drop
 
 Workspace rows carry `draggable` and the browser's native drag events, not a
-pointer-tracking reimplementation. The shipped tree drags the same way, and the
-native gesture already arbitrates with text selection, OS file drags, and the
-shell's window drag regions. The drop-target contract is carried by attributes:
+pointer-tracking reimplementation. The shipped tree drags the same way. Rows
+are ordinary content rather than `-webkit-app-region` surfaces, so the shell's
+window-drag rules are untouched; text selection and OS file drags keep their
+native arbitration too. The drop-target contract is carried by attributes:
 `data-drop-workspace` + `data-drop-group` on a grouped row, `data-drop-group` on
-a group header, and `data-drop-ungrouped` on the transient strip. `drag.ts`
+a group header (and on the empty-group hint, so the copy that invites a drag is
+itself a target), and `data-drop-ungrouped` on the transient strip. `drag.ts`
 resolves those from the event target and owns the document edit; the browser
 owns only the source id and the current marker.
 

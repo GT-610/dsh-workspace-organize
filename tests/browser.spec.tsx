@@ -1345,6 +1345,61 @@ describe('GroupedBrowser workspace drag', () => {
     expect(document.querySelector('[data-drop-ungrouped]')).toBeNull()
   })
 
+  it('accepts a drop on an empty group\'s hint', async () => {
+    mountDragTree([...twoGroups(), { id: 'g3', name: 'Empty', workspaceIds: [] }])
+    await screen.findByText('Empty')
+    const hint = screen.getByText(messages.emptyGroup) as HTMLElement
+    expect(hint.dataset.dropGroup).toBe('g3')
+    const transfer = dragData()
+    fireEvent.dragStart(rowOf('workspace:other'), { dataTransfer: transfer })
+    fireEvent.dragOver(hint, { clientY: 5, dataTransfer: transfer })
+    expect(hint.className).toContain('drop-into')
+    fireEvent.drop(hint, { clientY: 5, dataTransfer: transfer })
+    await waitFor(() => { expect(postedGroups()).toHaveLength(1) })
+    expect(postedGroups()[0]?.[2]?.workspaceIds).toEqual(['other'])
+  })
+
+  it('inserts an ungrouped workspace above a grouped row', async () => {
+    mountDragTree(twoGroups())
+    await screen.findByText('alpha')
+    const transfer = dragData()
+    fireEvent.dragStart(rowOf('workspace:other'), { dataTransfer: transfer })
+    const target = rowOf('workspace:alpha')
+    layout(target)
+    fireEvent.dragOver(target, { clientY: 105, dataTransfer: transfer })
+    fireEvent.drop(target, { clientY: 105, dataTransfer: transfer })
+    await waitFor(() => { expect(postedGroups()).toHaveLength(1) })
+    expect(postedGroups()[0]?.[1]?.workspaceIds).toEqual(['other', 'alpha'])
+  })
+
+  it('does not save a drop on inert chrome', async () => {
+    mountDragTree(twoGroups())
+    await screen.findByText('repo')
+    const transfer = dragData()
+    fireEvent.dragStart(rowOf('workspace:repo'), { dataTransfer: transfer })
+    fireEvent.drop(document.querySelector('.dwo-header') as HTMLElement, {
+      clientY: 5,
+      dataTransfer: transfer,
+    })
+    await act(async () => undefined)
+    expect(postedGroups()).toHaveLength(0)
+  })
+
+  it('clears the marker when the pointer leaves a drop target', async () => {
+    mountDragTree(twoGroups())
+    await screen.findByText('repo')
+    const transfer = dragData()
+    fireEvent.dragStart(rowOf('workspace:repo'), { dataTransfer: transfer })
+    const target = rowOf('group:g2')
+    fireEvent.dragOver(target, { clientY: 5, dataTransfer: transfer })
+    expect(target.className).toContain('drop-into')
+    fireEvent.dragOver(document.querySelector('.dwo-header') as HTMLElement, {
+      clientY: 5,
+      dataTransfer: transfer,
+    })
+    expect(target.className).not.toContain('drop-into')
+  })
+
   it('opens a collapsed group when a row is dropped on its header', async () => {
     localStorage.setItem(EXPANSION_STORAGE_KEY, JSON.stringify({ 'g:g2': false }))
     mountDragTree(twoGroups())

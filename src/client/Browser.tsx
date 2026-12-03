@@ -562,6 +562,10 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
     commitWorkspaceDrop(sourceId, drop)
   }
 
+  /** Whether the pointer currently targets this group's header or empty body. */
+  const groupDropTarget = (groupId: string): boolean =>
+    workspaceDrag?.over?.kind === 'group' && workspaceDrag.over.groupId === groupId
+
   /** The visible-session derivation input for one Workspace. */
   const selectFor = useCallback((workspace: SessionSelection['workspace']): SessionSelection => ({
     list,
@@ -1080,7 +1084,7 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
       <div key={group.id} className="dwo-group-node">
         <div
           className={`dwo-row dwo-group-row${menu?.rowKey === key ? ' menu-open' : ''}`
-            + `${workspaceDrag?.over?.kind === 'group' && workspaceDrag.over.groupId === group.id ? ' drop-into' : ''}`}
+            + `${groupDropTarget(group.id) ? ' drop-into' : ''}`}
           role="treeitem"
           data-row-key={`group:${group.id}`}
           // Dropping on a group header appends the row to that group, which is
@@ -1129,7 +1133,17 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
         {isOpen && (
           <div>
             {members.length === 0
-              ? <div className="dwo-empty" style={{ marginLeft: (depth + 1) * 16 }}>{messages.emptyGroup}</div>
+              ? (
+                  <div
+                    className={`dwo-empty${groupDropTarget(group.id) ? ' drop-into' : ''}`}
+                    // The copy invites a drag; the hint is where the pointer
+                    // naturally lands when the group has no rows of its own.
+                    data-drop-group={group.id}
+                    style={{ marginLeft: (depth + 1) * 16 }}
+                  >
+                    {messages.emptyGroup}
+                  </div>
+                )
               : members.map(member => workspaceRow(member, depth + 1, group.id))}
           </div>
         )}

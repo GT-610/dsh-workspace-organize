@@ -137,6 +137,7 @@ export const STYLES = `
 .dwo-count { flex:none; font-size:10px; line-height:16px; color:var(--dsw-alias-label-tertiary); display:inline-flex; align-items:center; gap:4px; }
 .dwo-session-row.archived .dwo-row-title { color:var(--dsw-alias-label-caption); }
 .dwo-empty { color:var(--dsw-alias-label-tertiary); padding:16px 12px; font-size:13px; }
+.dwo-empty.drop-into { outline:1px dashed var(--dsw-alias-state-business-primary); outline-offset:-1px; border-radius:var(--dsw-radius-md); color:var(--dsw-alias-state-business-primary); }
 .dwo-empty-link { cursor:pointer; color:var(--dsw-alias-link); background:0 0; border:none; padding:0; font-size:13px; line-height:20px; }
 .dwo-ws-sessions { display:flex; flex-direction:column; }
 .dwo-ws-sessions > * + * { margin-top:2px; }

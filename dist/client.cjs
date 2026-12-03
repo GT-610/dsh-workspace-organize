@@ -1251,6 +1251,7 @@ const STYLES = `
 .dwo-count { flex:none; font-size:10px; line-height:16px; color:var(--dsw-alias-label-tertiary); display:inline-flex; align-items:center; gap:4px; }
 .dwo-session-row.archived .dwo-row-title { color:var(--dsw-alias-label-caption); }
 .dwo-empty { color:var(--dsw-alias-label-tertiary); padding:16px 12px; font-size:13px; }
+.dwo-empty.drop-into { outline:1px dashed var(--dsw-alias-state-business-primary); outline-offset:-1px; border-radius:var(--dsw-radius-md); color:var(--dsw-alias-state-business-primary); }
 .dwo-empty-link { cursor:pointer; color:var(--dsw-alias-link); background:0 0; border:none; padding:0; font-size:13px; line-height:20px; }
 .dwo-ws-sessions { display:flex; flex-direction:column; }
 .dwo-ws-sessions > * + * { margin-top:2px; }
@@ -1684,6 +1685,8 @@ function GroupedBrowser(props) {
 		setWorkspaceDrag(null);
 		commitWorkspaceDrop(sourceId, drop);
 	};
+	/** Whether the pointer currently targets this group's header or empty body. */
+	const groupDropTarget = (groupId) => workspaceDrag?.over?.kind === "group" && workspaceDrag.over.groupId === groupId;
 	/** The visible-session derivation input for one Workspace. */
 	const selectFor = (0, react.useCallback)((workspace) => ({
 		list,
@@ -2198,7 +2201,7 @@ function GroupedBrowser(props) {
 		return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 			className: "dwo-group-node",
 			children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-				className: `dwo-row dwo-group-row${menu?.rowKey === key ? " menu-open" : ""}${workspaceDrag?.over?.kind === "group" && workspaceDrag.over.groupId === group.id ? " drop-into" : ""}`,
+				className: `dwo-row dwo-group-row${menu?.rowKey === key ? " menu-open" : ""}${groupDropTarget(group.id) ? " drop-into" : ""}`,
 				role: "treeitem",
 				"data-row-key": `group:${group.id}`,
 				"data-drop-group": group.id,
@@ -2259,7 +2262,8 @@ function GroupedBrowser(props) {
 					})
 				]
 			}), isOpen && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", { children: members.length === 0 ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-				className: "dwo-empty",
+				className: `dwo-empty${groupDropTarget(group.id) ? " drop-into" : ""}`,
+				"data-drop-group": group.id,
 				style: { marginLeft: (depth + 1) * 16 },
 				children: messages.emptyGroup
 			}) : members.map((member) => workspaceRow(member, depth + 1, group.id)) })]
