@@ -6,7 +6,7 @@
  * plugin's `dwo-` prefix because the injected sheet is global. Colour, radius and
  * motion still come from the shell's tokens, so light and dark mode follow the
  * surface this entry shadows. Only selectors the tree actually renders are kept:
- * no drag, search-result or hover-card rules, because this browser does not draw
+ * no search-result or hover-card rules, because this browser does not draw
  * those surfaces.
  */
 export const STYLES = `
@@ -57,10 +57,64 @@ export const STYLES = `
 @media (hover:hover) { .dwo-ws-row:hover, .dwo-group-row:hover, .dwo-session-row:hover { background-color:var(--dsw-alias-interactive-bg-hover); } }
 .dwo-row.menu-open, .dwo-session-row[aria-selected="true"] { background-color:var(--dsw-alias-interactive-bg-hover); }
 .dwo-ws-row, .dwo-group-row { height:34px; }
+.dwo-ws-row { position:relative; }
 .dwo-ws-row .dwo-actions, .dwo-group-row .dwo-actions { height:20px; }
 .dwo-session-row { gap:0; height:32px; }
 .dwo-group-node + .dwo-group-node { margin-top:4px; }
 .dwo-ws-node + .dwo-ws-node { margin-top:2px; }
+
+/* Workspace drag: the source fades, and a compatible target paints the shipped
+   insert marker — a leading chevron plus the 2px rule between rows. */
+.dwo-ws-row.dragging { opacity:.45; }
+.dwo-ws-row.drop-before::before,
+.dwo-ws-row.drop-after::after {
+  content:'';
+  position:absolute;
+  z-index:1;
+  left:calc(-1 * var(--dsh-sidebar-paint-inset,0px));
+  right:calc(4px - var(--dsh-sidebar-paint-inset,0px));
+  height:12px;
+  pointer-events:none;
+  background:
+    linear-gradient(55deg, transparent calc(50% - 1px), var(--dsw-alias-state-business-primary) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)) 0 0 / 5px 7px no-repeat,
+    linear-gradient(125deg, transparent calc(50% - 1px), var(--dsw-alias-state-business-primary) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)) 0 5px / 5px 7px no-repeat,
+    linear-gradient(var(--dsw-alias-state-business-primary) 0 0) 4px 5px / calc(100% - 4px) 2px no-repeat;
+}
+.dwo-ws-row.drop-before::before { top:-7px; }
+.dwo-ws-row.drop-after::after { bottom:-7px; }
+/* A group header accepts an append: the whole row is the target, so the
+   highlight has to be distinguishable from the ordinary hover fill. */
+.dwo-group-row.drop-into {
+  background-color:var(--dsw-alias-interactive-bg-hover);
+  outline:1px solid var(--dsw-alias-state-business-primary);
+  outline-offset:-1px;
+}
+.dwo-drop-out {
+  flex:none;
+  z-index:2;
+  box-sizing:border-box;
+  height:32px;
+  margin:4px 8px 12px;
+  padding:0 10px;
+  border:1px dashed var(--dsw-alias-border-l4);
+  border-radius:var(--dsw-radius-md);
+  background:var(--dsw-specific-sidebar-fill);
+  color:var(--dsw-alias-label-secondary);
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  position:relative;
+  font-size:12px;
+  line-height:18px;
+}
+.dwo-drop-out.drop-into {
+  border-color:var(--dsw-alias-state-business-primary);
+  color:var(--dsw-alias-state-business-primary);
+  background:var(--dsw-alias-interactive-bg-hover);
+}
+/* The offscreen clone the row-drag hook snapshots for the browser's drag image. */
+.dwo-drag-preview { background:var(--dsw-specific-sidebar-fill); }
 
 .dwo-slot { width:16px; height:20px; color:var(--dsw-alias-label-tertiary); flex:none; justify-content:center; align-items:center; display:inline-flex; }
 .dwo-folder.active { color:var(--dsw-alias-state-business-primary); }
@@ -83,6 +137,7 @@ export const STYLES = `
 .dwo-count { flex:none; font-size:10px; line-height:16px; color:var(--dsw-alias-label-tertiary); display:inline-flex; align-items:center; gap:4px; }
 .dwo-session-row.archived .dwo-row-title { color:var(--dsw-alias-label-caption); }
 .dwo-empty { color:var(--dsw-alias-label-tertiary); padding:16px 12px; font-size:13px; }
+.dwo-empty.drop-into { outline:1px dashed var(--dsw-alias-state-business-primary); outline-offset:-1px; border-radius:var(--dsw-radius-md); color:var(--dsw-alias-state-business-primary); }
 .dwo-empty-link { cursor:pointer; color:var(--dsw-alias-link); background:0 0; border:none; padding:0; font-size:13px; line-height:20px; }
 .dwo-ws-sessions { display:flex; flex-direction:column; }
 .dwo-ws-sessions > * + * { margin-top:2px; }

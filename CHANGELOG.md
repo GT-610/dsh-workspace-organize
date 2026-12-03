@@ -6,7 +6,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-_Nothing yet._
+### Added
+
+- Workspace rows can be dragged. Dropping a row on a group header appends it
+  to that group (and opens the group if it was collapsed); dropping it on the
+  upper or lower half of a row that already belongs to a group inserts it before
+  or after that row, which also reorders members inside one group. While a
+  grouped row is dragging, a "Move out of group" strip appears below the tree
+  and ungroups it when used. A drag only edits the group document — official
+  workspaces, sessions, and ordering are untouched — and a cancelled or no-op
+  drop saves nothing.
+- An empty group's hint now mentions dropping a workspace into it, not only
+  the row menu.
 
 ## [0.3.0] - 2026-12-02
 

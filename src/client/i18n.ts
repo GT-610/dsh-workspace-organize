@@ -61,7 +61,7 @@ export const EN_DICT = {
   noWorkspaces: 'No workspaces yet',
   noSessions: 'No sessions',
   noMatches: 'No matches',
-  emptyGroup: 'Move workspaces here from their ⋯ menu',
+  emptyGroup: 'Drag workspaces here, or move them from their ⋯ menu',
   // Archived-row visibility
   hideArchived: 'Hide archived sessions',
   showArchived: 'All sessions (show archived)',
@@ -147,7 +147,7 @@ export const ZH_DICT: Record<keyof typeof EN_DICT, string> = {
   noWorkspaces: '暂无工作区',
   noSessions: '暂无会话',
   noMatches: '无匹配',
-  emptyGroup: '从工作区的 ⋯ 菜单移入工作区',
+  emptyGroup: '把工作区拖到这里，或从工作区的 ⋯ 菜单移入',
   hideArchived: '隐藏已归档会话',
   showArchived: '全部会话(含已归档)',
   onlyArchived: '只看已归档会话',

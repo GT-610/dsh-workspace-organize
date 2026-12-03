@@ -91,6 +91,27 @@ export function AnimatedRows({ children, className, role, label, rowKeys, ready,
   )
 }
 
+/**
+ * Call counts of the drag-preview double.
+ *
+ * jsdom implements no drag image and the preview itself is shell artwork; what
+ * the component tests need is the hook existing and being callable from the
+ * browser. The counts let a test prove a resolved drop clears the preview even
+ * when no `dragend` follows.
+ */
+export const dragPreviewCalls = { start: 0, clear: 0 }
+
+/** Row drag-preview double; see {@link dragPreviewCalls} for what it records. */
+export function useRowDragPreview(_className: string, _inheritedProperties?: readonly string[]) {
+  return {
+    start: (_event: unknown) => { dragPreviewCalls.start += 1 },
+    clear: () => {
+      dragPreviewCalls.clear += 1
+      return true
+    },
+  }
+}
+
 /** State dot double exposing the state it was asked to paint. */
 export function StateDot({ state, size }: { state: string; size?: number | undefined; className?: string | undefined }) {
   return <span data-state-dot={state} data-size={size ?? ''} />

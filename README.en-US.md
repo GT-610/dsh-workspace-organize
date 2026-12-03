@@ -9,6 +9,7 @@ A DSH plugin that groups sidebar workspaces into named groups and browses them a
 ## Features
 
 - **Three-level browsing.** Group → workspace → session. Row heights, type scale, and icons match the shipped sidebar, as does disclosure behavior; theming and menu appearance track the shell.
+- **Drag to organize.** Drag a workspace row onto a group header to append it there, or onto the upper/lower half of a row that already belongs to a group to insert it before/after. While a grouped row is dragging, a "Move out of group" strip appears below the list. Dragging edits only the group document, never official data; the row menu remains for touch and keyboard.
 - **Groups live on their own.** Groups are their own document, separate from the official workspace registry. Nothing about a workspace or session changes unless you ask for it.
 - **Rows follow the shipped rules.** Only the blank session the main view currently holds is shown, labeled "New Session"; subagent sessions get no row of their own and only their running count reaches the parent; sessions with no workspace go to "Ungrouped sessions" and stay openable.
 - **Session actions are DSH's own.** A session row opens the shell's shared context menu, so pin/unpin, rename, fork, copy session ID, archive/restore — and any session row another installed plugin contributes — are the verbs the shipped sidebar offers, with the shell's own dialogs and notices. Pinned rows lead their workspace (the retained New Session placeholder still leads) and carry a pin marker.
@@ -72,6 +73,7 @@ After that, run `pnpm dev` (`tsdown --watch`). A Client change needs only a page
 | Rename / ungroup a group | Right-click or ⋯ on the group row |
 | Archive every session in a group | Group row ⋯ → Archive all sessions in group… |
 | Delete every workspace in a group | Group row ⋯ → Delete all workspaces in group… |
+| Move or reorder a workspace by dragging | Drop on a group header (append), above/below a workspace row that already belongs to a group (insert), or on the "Move out of group" strip |
 | Move a workspace into a group | Workspace row ⋯ → Move to group → pick one |
 | Move a workspace out of its group | Workspace row ⋯ → Move out of group (only while it is in one) |
 | Start a session in a workspace | Workspace row ⋯ or the trailing new-session button |
