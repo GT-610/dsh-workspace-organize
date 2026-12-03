@@ -558,6 +558,10 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
     if (drop === undefined) return
     event.preventDefault()
     const sourceId = workspaceDrag.workspaceId
+    // The drop may move the source row under another group, which unmounts the
+    // node the browser will dispatch `dragend` to; a detached node's event never
+    // reaches React's delegated listener, so the preview is cleared here.
+    dragPreview.clear()
     setWorkspaceDrag(null)
     commitWorkspaceDrop(sourceId, drop)
   }

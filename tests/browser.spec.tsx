@@ -18,6 +18,7 @@ import { GroupedBrowser } from '../src/client/Browser.tsx'
 import type { OrganizeBrowserProps, Services } from '../src/client/contract.ts'
 import { ARCHIVED_FILTER_STORAGE_KEY, EXPANSION_STORAGE_KEY } from '../src/client/groups.ts'
 import { messages, translate } from './i18n.ts'
+import { dragPreviewCalls } from './stubs/primitives.tsx'
 
 const id = (value: string): SessionId => value as SessionId
 
@@ -1245,6 +1246,8 @@ describe('GroupedBrowser workspace drag', () => {
     // pointer coordinates from the init — exactly the values the row-half math
     // reads. A MouseEvent subclass restores the browser's shape.
     vi.stubGlobal('DragEvent', class DragEvent extends MouseEvent {})
+    dragPreviewCalls.start = 0
+    dragPreviewCalls.clear = 0
   })
 
   const repo = workspaceView('repo', ['named'])
@@ -1398,6 +1401,19 @@ describe('GroupedBrowser workspace drag', () => {
       dataTransfer: transfer,
     })
     expect(target.className).not.toContain('drop-into')
+  })
+
+  it('clears the preview on a resolved drop, not only on dragend', async () => {
+    mountDragTree(twoGroups())
+    await screen.findByText('repo')
+    const transfer = dragData()
+    fireEvent.dragStart(rowOf('workspace:repo'), { dataTransfer: transfer })
+    expect(dragPreviewCalls.start).toBe(1)
+    // A drop alone never fires dragend in jsdom; the resolved path has to clear
+    // the preview itself, or it outlives a source row that React remounted.
+    fireEvent.drop(rowOf('group:g2'), { clientY: 5, dataTransfer: transfer })
+    expect(dragPreviewCalls.clear).toBe(1)
+    await waitFor(() => { expect(postedGroups()).toHaveLength(1) })
   })
 
   it('opens a collapsed group when a row is dropped on its header', async () => {

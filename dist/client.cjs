@@ -1682,6 +1682,7 @@ function GroupedBrowser(props) {
 		if (drop === void 0) return;
 		event.preventDefault();
 		const sourceId = workspaceDrag.workspaceId;
+		dragPreview.clear();
 		setWorkspaceDrag(null);
 		commitWorkspaceDrop(sourceId, drop);
 	};
