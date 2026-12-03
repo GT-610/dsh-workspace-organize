@@ -134,7 +134,6 @@ const EN_DICT = {
 	archiveGroup: "Archive all sessions in group…",
 	deleteGroupWorkspaces: "Delete all workspaces in group…",
 	removeFromGroup: "Move out of group",
-	dropOutOfGroup: "Move out of group",
 	moveToGroup: "Move to group",
 	ungroup: "Ungroup (keep workspaces)",
 	unitWorkspaces: "workspaces",
@@ -216,7 +215,6 @@ const ZH_DICT = {
 	archiveGroup: "归档组内全部会话…",
 	deleteGroupWorkspaces: "删除组内全部工作区…",
 	removeFromGroup: "移出分组",
-	dropOutOfGroup: "移出分组",
 	moveToGroup: "移入分组",
 	ungroup: "解散分组(保留工作区)",
 	unitWorkspaces: "工作区",
@@ -522,11 +520,11 @@ function dialogFieldLabel(dialog, messages) {
 * `dragover` fires continuously, so the marker only asks React to re-render
 * when the resolved target actually changed.
 * @param left - the current target, if any.
-* @param right - the target just resolved.
+* @param right - the target just resolved; a drag event always resolves one.
 * @returns whether both name the same row, group, or the ungrouped strip.
 */
 function sameWorkspaceDrop(left, right) {
-	if (left === null || right === null) return left === right;
+	if (left === null) return false;
 	if (left.kind === "ungrouped" || right.kind === "ungrouped") return left.kind === right.kind;
 	if (left.kind === "group" && right.kind === "group") return left.groupId === right.groupId;
 	if (left.kind === "row" && right.kind === "row") return left.groupId === right.groupId && left.workspaceId === right.workspaceId && left.half === right.half;
@@ -630,7 +628,7 @@ function workspaceDropAt(target, clientY) {
 	if (row !== null) {
 		const workspaceId = row.dataset.dropWorkspace;
 		const groupId = row.dataset.dropGroup;
-		if (workspaceId === void 0 || workspaceId === "" || groupId === void 0 || groupId === "") return;
+		if (workspaceId === void 0 || groupId === void 0) return void 0;
 		return {
 			kind: "row",
 			groupId,
@@ -641,7 +639,7 @@ function workspaceDropAt(target, clientY) {
 	const group = target.closest("[data-drop-group]");
 	if (group !== null) {
 		const groupId = group.dataset.dropGroup;
-		return groupId === void 0 || groupId === "" ? void 0 : {
+		return groupId === void 0 ? void 0 : {
 			kind: "group",
 			groupId
 		};
@@ -1490,12 +1488,6 @@ function GroupedBrowser(props) {
 	const currentGroups = (0, react.useMemo)(() => groups ?? [], [groups]);
 	const groupedIds = (0, react.useMemo)(() => new Set(currentGroups.flatMap((group) => group.workspaceIds)), [currentGroups]);
 	const ungrouped = (0, react.useMemo)(() => workspaces.filter((workspace) => !groupedIds.has(workspace.workspaceId)), [workspaces, groupedIds]);
-	/** The group listing each Workspace, for the drag source's own drop-out strip. */
-	const groupOfWorkspace = (0, react.useMemo)(() => {
-		const out = /* @__PURE__ */ new Map();
-		for (const group of currentGroups) for (const id of group.workspaceIds) if (!out.has(id)) out.set(id, group.id);
-		return out;
-	}, [currentGroups]);
 	const workspaceById = (0, react.useMemo)(() => new Map(workspaces.map((workspace) => [workspace.workspaceId, workspace])), [workspaces]);
 	const destinationsByWorkspace = (0, react.useMemo)(() => {
 		const out = /* @__PURE__ */ new Map();
@@ -2754,10 +2746,10 @@ function GroupedBrowser(props) {
 							})
 						]
 					}),
-					workspaceDrag !== null && groupOfWorkspace.has(workspaceDrag.workspaceId) && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+					workspaceDrag !== null && groupedIds.has(workspaceDrag.workspaceId) && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 						className: `dwo-drop-out${workspaceDrag.over?.kind === "ungrouped" ? " drop-into" : ""}`,
 						"data-drop-ungrouped": "",
-						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconFolderOpenOutlineRegular, { size: 14 }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: messages.dropOutOfGroup })]
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconFolderOpenOutlineRegular, { size: 14 }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: messages.removeFromGroup })]
 					}),
 					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 						className: "dwo-fade",

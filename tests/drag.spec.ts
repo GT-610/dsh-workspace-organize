@@ -132,9 +132,8 @@ describe('applyWorkspaceDrop', () => {
 })
 
 describe('sameWorkspaceDrop', () => {
-  const cases: Array<[string, WorkspaceDrop | null, WorkspaceDrop | null, boolean]> = [
-    ['both absent', null, null, true],
-    ['one absent', null, { kind: 'ungrouped' }, false],
+  const cases: Array<[string, WorkspaceDrop | null, WorkspaceDrop, boolean]> = [
+    ['no current target', null, { kind: 'ungrouped' }, false],
     ['same ungrouped', { kind: 'ungrouped' }, { kind: 'ungrouped' }, true],
     ['same group', { kind: 'group', groupId: 'g1' }, { kind: 'group', groupId: 'g1' }, true],
     ['different group', { kind: 'group', groupId: 'g1' }, { kind: 'group', groupId: 'g2' }, false],

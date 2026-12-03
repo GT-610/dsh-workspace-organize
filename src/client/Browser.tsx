@@ -343,14 +343,6 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
     () => workspaces.filter(workspace => !groupedIds.has(workspace.workspaceId)),
     [workspaces, groupedIds],
   )
-  /** The group listing each Workspace, for the drag source's own drop-out strip. */
-  const groupOfWorkspace = useMemo(() => {
-    const out = new Map<string, string>()
-    for (const group of currentGroups) {
-      for (const id of group.workspaceIds) if (!out.has(id)) out.set(id, group.id)
-    }
-    return out
-  }, [currentGroups])
   const workspaceById = useMemo(
     () => new Map<string, (typeof workspaces)[number]>(workspaces.map(workspace => [workspace.workspaceId, workspace])),
     [workspaces],
@@ -1596,7 +1588,7 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
                     <div className="dwo-empty">{messages.noWorkspaces}</div>
                   )}
                 </AnimatedRows>
-                {workspaceDrag !== null && groupOfWorkspace.has(workspaceDrag.workspaceId) && (
+                {workspaceDrag !== null && groupedIds.has(workspaceDrag.workspaceId) && (
                   // A grouped row has nothing to drop onto outside its group, so
                   // the way out appears only while one of those rows is in
                   // flight. It sits below the list so a long tree cannot scroll
@@ -1608,7 +1600,7 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
                     data-drop-ungrouped=""
                   >
                     <IconFolderOpenOutlineRegular size={14} />
-                    <span>{messages.dropOutOfGroup}</span>
+                    <span>{messages.removeFromGroup}</span>
                   </div>
                 )}
                 <span className="dwo-fade" aria-hidden="true" />

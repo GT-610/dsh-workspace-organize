@@ -1336,7 +1336,7 @@ describe('GroupedBrowser workspace drag', () => {
     fireEvent.dragStart(rowOf('workspace:repo'), { dataTransfer: transfer })
     const strip = document.querySelector('[data-drop-ungrouped]') as HTMLElement
     expect(strip).not.toBeNull()
-    expect(strip.textContent).toContain(messages.dropOutOfGroup)
+    expect(strip.textContent).toContain(messages.removeFromGroup)
     fireEvent.dragOver(strip, { clientY: 5, dataTransfer: transfer })
     expect(strip.className).toContain('drop-into')
     fireEvent.drop(strip, { clientY: 5, dataTransfer: transfer })

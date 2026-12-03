@@ -38,11 +38,11 @@ export interface WorkspaceDragState {
  * `dragover` fires continuously, so the marker only asks React to re-render
  * when the resolved target actually changed.
  * @param left - the current target, if any.
- * @param right - the target just resolved.
+ * @param right - the target just resolved; a drag event always resolves one.
  * @returns whether both name the same row, group, or the ungrouped strip.
  */
-export function sameWorkspaceDrop(left: WorkspaceDrop | null, right: WorkspaceDrop | null): boolean {
-  if (left === null || right === null) return left === right
+export function sameWorkspaceDrop(left: WorkspaceDrop | null, right: WorkspaceDrop): boolean {
+  if (left === null) return false
   if (left.kind === 'ungrouped' || right.kind === 'ungrouped') return left.kind === right.kind
   if (left.kind === 'group' && right.kind === 'group') return left.groupId === right.groupId
   if (left.kind === 'row' && right.kind === 'row') {
@@ -158,15 +158,13 @@ export function workspaceDropAt(target: EventTarget | null, clientY: number): Wo
   if (row !== null) {
     const workspaceId = row.dataset.dropWorkspace
     const groupId = row.dataset.dropGroup
-    if (workspaceId === undefined || workspaceId === '' || groupId === undefined || groupId === '') {
-      return undefined
-    }
+    if (workspaceId === undefined || groupId === undefined) return undefined
     return { kind: 'row', groupId, workspaceId, half: rowHalf(row, clientY) }
   }
   const group = target.closest<HTMLElement>('[data-drop-group]')
   if (group !== null) {
     const groupId = group.dataset.dropGroup
-    return groupId === undefined || groupId === '' ? undefined : { kind: 'group', groupId }
+    return groupId === undefined ? undefined : { kind: 'group', groupId }
   }
   return target.closest('[data-drop-ungrouped]') === null ? undefined : { kind: 'ungrouped' }
 }
