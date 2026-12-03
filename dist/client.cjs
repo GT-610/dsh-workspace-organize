@@ -108,7 +108,7 @@ const EN_DICT = {
 	noWorkspaces: "No workspaces yet",
 	noSessions: "No sessions",
 	noMatches: "No matches",
-	emptyGroup: "Move workspaces here from their ⋯ menu",
+	emptyGroup: "Drag workspaces here, or move them from their ⋯ menu",
 	hideArchived: "Hide archived sessions",
 	showArchived: "All sessions (show archived)",
 	onlyArchived: "Only archived sessions",
@@ -134,6 +134,7 @@ const EN_DICT = {
 	archiveGroup: "Archive all sessions in group…",
 	deleteGroupWorkspaces: "Delete all workspaces in group…",
 	removeFromGroup: "Move out of group",
+	dropOutOfGroup: "Move out of group",
 	moveToGroup: "Move to group",
 	ungroup: "Ungroup (keep workspaces)",
 	unitWorkspaces: "workspaces",
@@ -189,7 +190,7 @@ const ZH_DICT = {
 	noWorkspaces: "暂无工作区",
 	noSessions: "暂无会话",
 	noMatches: "无匹配",
-	emptyGroup: "从工作区的 ⋯ 菜单移入工作区",
+	emptyGroup: "把工作区拖到这里，或从工作区的 ⋯ 菜单移入",
 	hideArchived: "隐藏已归档会话",
 	showArchived: "全部会话(含已归档)",
 	onlyArchived: "只看已归档会话",
@@ -215,6 +216,7 @@ const ZH_DICT = {
 	archiveGroup: "归档组内全部会话…",
 	deleteGroupWorkspaces: "删除组内全部工作区…",
 	removeFromGroup: "移出分组",
+	dropOutOfGroup: "移出分组",
 	moveToGroup: "移入分组",
 	ungroup: "解散分组(保留工作区)",
 	unitWorkspaces: "工作区",
@@ -511,6 +513,140 @@ function dialogFieldLabel(dialog, messages) {
 		case "renameSession": return messages.nameSession;
 		default: return messages.nameGroup;
 	}
+}
+//#endregion
+//#region src/client/drag.ts
+/**
+* Whether two drop targets are the same one.
+*
+* `dragover` fires continuously, so the marker only asks React to re-render
+* when the resolved target actually changed.
+* @param left - the current target, if any.
+* @param right - the target just resolved.
+* @returns whether both name the same row, group, or the ungrouped strip.
+*/
+function sameWorkspaceDrop(left, right) {
+	if (left === null || right === null) return left === right;
+	if (left.kind === "ungrouped" || right.kind === "ungrouped") return left.kind === right.kind;
+	if (left.kind === "group" && right.kind === "group") return left.groupId === right.groupId;
+	if (left.kind === "row" && right.kind === "row") return left.groupId === right.groupId && left.workspaceId === right.workspaceId && left.half === right.half;
+	return false;
+}
+/** Whether two member lists hold the same ids in the same order. */
+function sameMembers(left, right) {
+	return left.length === right.length && left.every((id, index) => id === right[index]);
+}
+/** Whether two documents are structurally identical, group order included. */
+function sameGroups(left, right) {
+	return left.length === right.length && left.every((group, index) => {
+		const other = right[index];
+		return other !== void 0 && group.id === other.id && group.name === other.name && sameMembers(group.workspaceIds, other.workspaceIds);
+	});
+}
+/** Every group with `workspaceId` removed from its member list. */
+function withoutWorkspace(groups, workspaceId) {
+	return groups.map((group) => {
+		if (!group.workspaceIds.includes(workspaceId)) return group;
+		return {
+			...group,
+			workspaceIds: group.workspaceIds.filter((id) => id !== workspaceId)
+		};
+	});
+}
+/**
+* Apply one drop to the group document.
+*
+* One pass resolves source and destination together, so a cross-group move can
+* never leave the Workspace listed twice. The source is removed before the
+* insert anchor is looked up: the target's index in the shortened list is what
+* makes "after the row below me" mean the same thing whether the source sat
+* above or below it.
+* @param groups - the current document's groups.
+* @param workspaceId - the Workspace being dragged.
+* @param drop - where it was released.
+* @returns the next groups, or `undefined` when the document would not change
+* (including a stale target or a drop on the source itself).
+*/
+function applyWorkspaceDrop(groups, workspaceId, drop) {
+	if (drop.kind === "ungrouped") {
+		if (!groups.some((group) => group.workspaceIds.includes(workspaceId))) return void 0;
+		const next = withoutWorkspace(groups, workspaceId);
+		return sameGroups(next, groups) ? void 0 : next;
+	}
+	if (drop.kind === "group") {
+		if (groups.find((group) => group.id === drop.groupId) === void 0) return void 0;
+		const next = withoutWorkspace(groups, workspaceId).map((group) => group.id === drop.groupId ? {
+			...group,
+			workspaceIds: [...group.workspaceIds, workspaceId]
+		} : group);
+		return sameGroups(next, groups) ? void 0 : next;
+	}
+	if (drop.workspaceId === workspaceId) return void 0;
+	const target = groups.find((group) => group.id === drop.groupId);
+	if (target === void 0 || !target.workspaceIds.includes(drop.workspaceId)) return void 0;
+	const shortened = withoutWorkspace(groups, workspaceId);
+	const destination = shortened.find((group) => group.id === drop.groupId);
+	if (destination === void 0) return void 0;
+	const anchor = destination.workspaceIds.indexOf(drop.workspaceId);
+	if (anchor === -1) return void 0;
+	const index = drop.half === "before" ? anchor : anchor + 1;
+	const next = shortened.map((group) => {
+		if (group.id !== drop.groupId) return group;
+		return {
+			...group,
+			workspaceIds: [
+				...group.workspaceIds.slice(0, index),
+				workspaceId,
+				...group.workspaceIds.slice(index)
+			]
+		};
+	});
+	return sameGroups(next, groups) ? void 0 : next;
+}
+/**
+* The before/after half of a row the pointer is in.
+* @param row - the row element.
+* @param clientY - pointer position, in client coordinates.
+* @returns `before` above the row's midpoint, `after` below it.
+*/
+function rowHalf(row, clientY) {
+	const rect = row.getBoundingClientRect();
+	return clientY < rect.top + rect.height / 2 ? "before" : "after";
+}
+/**
+* Resolve the drop target under a dragged pointer.
+*
+* Targets are found from the event target outward, so the pointer may sit on
+* any child of a row. A row carries both its group and its own id, and the
+* workspace lookup runs first: a row is a more specific target than the group
+* header it shares an attribute with.
+* @param target - the DOM node the drag event fired on.
+* @param clientY - pointer position, in client coordinates.
+* @returns the drop target, or `undefined` over inert chrome.
+*/
+function workspaceDropAt(target, clientY) {
+	if (!(target instanceof Element)) return void 0;
+	const row = target.closest("[data-drop-workspace]");
+	if (row !== null) {
+		const workspaceId = row.dataset.dropWorkspace;
+		const groupId = row.dataset.dropGroup;
+		if (workspaceId === void 0 || workspaceId === "" || groupId === void 0 || groupId === "") return;
+		return {
+			kind: "row",
+			groupId,
+			workspaceId,
+			half: rowHalf(row, clientY)
+		};
+	}
+	const group = target.closest("[data-drop-group]");
+	if (group !== null) {
+		const groupId = group.dataset.dropGroup;
+		return groupId === void 0 || groupId === "" ? void 0 : {
+			kind: "group",
+			groupId
+		};
+	}
+	return target.closest("[data-drop-ungrouped]") === null ? void 0 : { kind: "ungrouped" };
 }
 //#endregion
 //#region src/client/groups.ts
@@ -999,7 +1135,7 @@ function timeLabel(at, now, messages) {
 * plugin's `dwo-` prefix because the injected sheet is global. Colour, radius and
 * motion still come from the shell's tokens, so light and dark mode follow the
 * surface this entry shadows. Only selectors the tree actually renders are kept:
-* no drag, search-result or hover-card rules, because this browser does not draw
+* no search-result or hover-card rules, because this browser does not draw
 * those surfaces.
 */
 const STYLES = `
@@ -1050,10 +1186,64 @@ const STYLES = `
 @media (hover:hover) { .dwo-ws-row:hover, .dwo-group-row:hover, .dwo-session-row:hover { background-color:var(--dsw-alias-interactive-bg-hover); } }
 .dwo-row.menu-open, .dwo-session-row[aria-selected="true"] { background-color:var(--dsw-alias-interactive-bg-hover); }
 .dwo-ws-row, .dwo-group-row { height:34px; }
+.dwo-ws-row { position:relative; }
 .dwo-ws-row .dwo-actions, .dwo-group-row .dwo-actions { height:20px; }
 .dwo-session-row { gap:0; height:32px; }
 .dwo-group-node + .dwo-group-node { margin-top:4px; }
 .dwo-ws-node + .dwo-ws-node { margin-top:2px; }
+
+/* Workspace drag: the source fades, and a compatible target paints the shipped
+   insert marker — a leading chevron plus the 2px rule between rows. */
+.dwo-ws-row.dragging { opacity:.45; }
+.dwo-ws-row.drop-before::before,
+.dwo-ws-row.drop-after::after {
+  content:'';
+  position:absolute;
+  z-index:1;
+  left:calc(-1 * var(--dsh-sidebar-paint-inset,0px));
+  right:calc(4px - var(--dsh-sidebar-paint-inset,0px));
+  height:12px;
+  pointer-events:none;
+  background:
+    linear-gradient(55deg, transparent calc(50% - 1px), var(--dsw-alias-state-business-primary) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)) 0 0 / 5px 7px no-repeat,
+    linear-gradient(125deg, transparent calc(50% - 1px), var(--dsw-alias-state-business-primary) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)) 0 5px / 5px 7px no-repeat,
+    linear-gradient(var(--dsw-alias-state-business-primary) 0 0) 4px 5px / calc(100% - 4px) 2px no-repeat;
+}
+.dwo-ws-row.drop-before::before { top:-7px; }
+.dwo-ws-row.drop-after::after { bottom:-7px; }
+/* A group header accepts an append: the whole row is the target, so the
+   highlight has to be distinguishable from the ordinary hover fill. */
+.dwo-group-row.drop-into {
+  background-color:var(--dsw-alias-interactive-bg-hover);
+  outline:1px solid var(--dsw-alias-state-business-primary);
+  outline-offset:-1px;
+}
+.dwo-drop-out {
+  flex:none;
+  z-index:2;
+  box-sizing:border-box;
+  height:32px;
+  margin:4px 8px 12px;
+  padding:0 10px;
+  border:1px dashed var(--dsw-alias-border-l4);
+  border-radius:var(--dsw-radius-md);
+  background:var(--dsw-specific-sidebar-fill);
+  color:var(--dsw-alias-label-secondary);
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  position:relative;
+  font-size:12px;
+  line-height:18px;
+}
+.dwo-drop-out.drop-into {
+  border-color:var(--dsw-alias-state-business-primary);
+  color:var(--dsw-alias-state-business-primary);
+  background:var(--dsw-alias-interactive-bg-hover);
+}
+/* The offscreen clone the row-drag hook snapshots for the browser's drag image. */
+.dwo-drag-preview { background:var(--dsw-specific-sidebar-fill); }
 
 .dwo-slot { width:16px; height:20px; color:var(--dsw-alias-label-tertiary); flex:none; justify-content:center; align-items:center; display:inline-flex; }
 .dwo-folder.active { color:var(--dsw-alias-state-business-primary); }
@@ -1149,6 +1339,19 @@ function activeSessionRefusal(error) {
 */
 const UNOWNED_KEY = "u:unowned";
 /**
+* Sidebar custom properties a drag preview has to carry.
+*
+* The preview is a clone mounted outside the sidebar, so it inherits neither
+* the row padding nor the indent that places the source row; copying them keeps
+* the dragged snapshot the same width and alignment as the row it came from.
+*/
+const DRAG_PREVIEW_PROPERTIES = [
+	"--dsh-sidebar-row-padding",
+	"--dsh-sidebar-label-gap",
+	"--dsh-sidebar-paint-inset",
+	"--dsh-workspace-indent"
+];
+/**
 * Render the grouped Workspace browser.
 * @param props - runtime shares plus the injected official operations.
 * @returns the browsing region.
@@ -1163,6 +1366,7 @@ function GroupedBrowser(props) {
 	const panelActive = props.usePanelInfo((info) => info.activePanelId !== null);
 	const contextMenu = props.useContextMenu();
 	const sessionMenuOn = (0, react.useSyncExternalStore)(services.subscribeSessionMenu, services.sessionMenuOn);
+	const dragPreview = (0, _deepseek_ai_dsh_client_ui_primitives.useRowDragPreview)("dwo-drag-preview", DRAG_PREVIEW_PROPERTIES);
 	const workspaces = workspaceSnapshot.items;
 	/** The title the shipped browser shows for one Workspace. */
 	const workspaceLabel = (workspace) => workspaceDisplayTitle(workspace.title, messages.defaultWorkspace);
@@ -1175,6 +1379,8 @@ function GroupedBrowser(props) {
 	const [searchOpen, setSearchOpen] = (0, react.useState)(false);
 	const [expansion, setExpansion] = (0, react.useState)(loadExpansion);
 	const [archivedFilter, setArchivedFilter] = (0, react.useState)(loadArchivedFilter);
+	/** The workspace row being dragged and the target under the pointer. */
+	const [workspaceDrag, setWorkspaceDrag] = (0, react.useState)(null);
 	const [menu, setMenu] = (0, react.useState)(void 0);
 	const [dialog, setDialog] = (0, react.useState)(void 0);
 	const [busy, setBusy] = (0, react.useState)(false);
@@ -1284,6 +1490,12 @@ function GroupedBrowser(props) {
 	const currentGroups = (0, react.useMemo)(() => groups ?? [], [groups]);
 	const groupedIds = (0, react.useMemo)(() => new Set(currentGroups.flatMap((group) => group.workspaceIds)), [currentGroups]);
 	const ungrouped = (0, react.useMemo)(() => workspaces.filter((workspace) => !groupedIds.has(workspace.workspaceId)), [workspaces, groupedIds]);
+	/** The group listing each Workspace, for the drag source's own drop-out strip. */
+	const groupOfWorkspace = (0, react.useMemo)(() => {
+		const out = /* @__PURE__ */ new Map();
+		for (const group of currentGroups) for (const id of group.workspaceIds) if (!out.has(id)) out.set(id, group.id);
+		return out;
+	}, [currentGroups]);
 	const workspaceById = (0, react.useMemo)(() => new Map(workspaces.map((workspace) => [workspace.workspaceId, workspace])), [workspaces]);
 	const destinationsByWorkspace = (0, react.useMemo)(() => {
 		const out = /* @__PURE__ */ new Map();
@@ -1430,6 +1642,68 @@ function GroupedBrowser(props) {
 		if (normalizedQuery !== "" || archivedFilter === "only") return true;
 		const explicit = expansion[key];
 		return explicit === void 0 ? fallback : explicit;
+	};
+	/**
+	* Apply one released workspace drop to the document.
+	*
+	* A drop on a collapsed group header opens that group: the row would
+	* otherwise move somewhere the operator cannot see, which reads as a failed
+	* drag. A drop on a row needs no reveal — the row is only reachable while its
+	* group is open.
+	* @param sourceId - the Workspace the drag started on.
+	* @param drop - the target it was released over.
+	*/
+	const commitWorkspaceDrop = (sourceId, drop) => {
+		const next = applyWorkspaceDrop(currentGroups, sourceId, drop);
+		if (next === void 0) return;
+		persist(next);
+		if (drop.kind === "group" && expansion[`g:${drop.groupId}`] === false) persistExpansion({
+			...expansion,
+			[`g:${drop.groupId}`]: true
+		});
+	};
+	/**
+	* Resolve the drop target under the pointer and mark it.
+	*
+	* `dragover` fires repeatedly, so the state only changes when the target does.
+	* An inert point clears the marker and refuses the drop; a target accepts it
+	* so the browser allows the release.
+	* @param event - the drag event.
+	*/
+	const onWorkspaceDragOver = (event) => {
+		if (workspaceDrag === null) return;
+		const over = workspaceDropAt(event.target, event.clientY);
+		if (over === void 0) {
+			event.dataTransfer.dropEffect = "none";
+			setWorkspaceDrag((current) => current === null || current.over === null ? current : {
+				...current,
+				over: null
+			});
+			return;
+		}
+		event.preventDefault();
+		event.dataTransfer.dropEffect = "move";
+		setWorkspaceDrag((current) => current === null || sameWorkspaceDrop(current.over, over) ? current : {
+			...current,
+			over
+		});
+	};
+	/**
+	* Apply a released drop.
+	*
+	* Committing here, not on `dragend`, is what makes a cancelled drag — Escape,
+	* or a release outside every target — a non-event: only a release the tree
+	* resolved as a target reaches this handler.
+	* @param event - the drop event.
+	*/
+	const onWorkspaceDrop = (event) => {
+		if (workspaceDrag === null) return;
+		const drop = workspaceDropAt(event.target, event.clientY);
+		if (drop === void 0) return;
+		event.preventDefault();
+		const sourceId = workspaceDrag.workspaceId;
+		setWorkspaceDrag(null);
+		commitWorkspaceDrop(sourceId, drop);
 	};
 	/** The visible-session derivation input for one Workspace. */
 	const selectFor = (0, react.useCallback)((workspace) => ({
@@ -1706,11 +1980,20 @@ function GroupedBrowser(props) {
 			]
 		}, key);
 	};
-	const workspaceRow = (workspace, depth) => {
+	/**
+	* One Workspace row, as a drag source and — while it belongs to a group — a
+	* drop target.
+	* @param workspace - the Workspace to render.
+	* @param depth - indent level, in 16px steps.
+	* @param groupId - the group listing it, or `undefined` when it is ungrouped.
+	*/
+	const workspaceRow = (workspace, depth, groupId) => {
 		const ids = visibleOf(workspace.workspaceId);
 		const key = `ws:${workspace.workspaceId}`;
 		const label = workspaceLabel(workspace);
 		const isOpen = workspaceOpen(workspace);
+		const dragging = workspaceDrag?.workspaceId === workspace.workspaceId;
+		const marker = groupId !== void 0 && !dragging && workspaceDrag?.over?.kind === "row" && workspaceDrag.over.groupId === groupId && workspaceDrag.over.workspaceId === workspace.workspaceId ? workspaceDrag.over.half : void 0;
 		const others = destinationsByWorkspace.get(workspace.workspaceId) ?? [];
 		const grouped = groupedIds.has(workspace.workspaceId);
 		const spec = () => {
@@ -1768,13 +2051,29 @@ function GroupedBrowser(props) {
 		return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 			className: "dwo-ws-node",
 			children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-				className: `dwo-row dwo-ws-row${menu?.rowKey === key ? " menu-open" : ""}`,
+				className: `dwo-row dwo-ws-row${menu?.rowKey === key ? " menu-open" : ""}${dragging ? " dragging" : ""}${marker === void 0 ? "" : ` drop-${marker}`}`,
 				role: "treeitem",
 				"data-row-key": `workspace:${workspace.workspaceId}`,
+				"data-drop-group": groupId,
+				"data-drop-workspace": groupId === void 0 ? void 0 : workspace.workspaceId,
 				"aria-level": 2,
 				"aria-expanded": isOpen,
 				style: indent(depth),
 				tabIndex: 0,
+				draggable: true,
+				onDragStart: (event) => {
+					event.dataTransfer.effectAllowed = "move";
+					event.dataTransfer.setData("text/plain", workspace.workspaceId);
+					dragPreview.start(event);
+					setWorkspaceDrag({
+						workspaceId: workspace.workspaceId,
+						over: null
+					});
+				},
+				onDragEnd: () => {
+					dragPreview.clear();
+					setWorkspaceDrag(null);
+				},
 				onClick: () => setExpanded(key, !isOpen),
 				onKeyDown: (event) => {
 					if (event.target !== event.currentTarget) return;
@@ -1920,9 +2219,10 @@ function GroupedBrowser(props) {
 		return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 			className: "dwo-group-node",
 			children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-				className: `dwo-row dwo-group-row${menu?.rowKey === key ? " menu-open" : ""}`,
+				className: `dwo-row dwo-group-row${menu?.rowKey === key ? " menu-open" : ""}${workspaceDrag?.over?.kind === "group" && workspaceDrag.over.groupId === group.id ? " drop-into" : ""}`,
 				role: "treeitem",
 				"data-row-key": `group:${group.id}`,
+				"data-drop-group": group.id,
 				"aria-level": 1,
 				"aria-expanded": isOpen,
 				style: indent(depth),
@@ -1983,7 +2283,7 @@ function GroupedBrowser(props) {
 				className: "dwo-empty",
 				style: { marginLeft: (depth + 1) * 16 },
 				children: messages.emptyGroup
-			}) : members.map((member) => workspaceRow(member, depth + 1)) })]
+			}) : members.map((member) => workspaceRow(member, depth + 1, group.id)) })]
 		}, group.id);
 	};
 	/**
@@ -2274,6 +2574,8 @@ function GroupedBrowser(props) {
 	const animationResetKey = `${archivedFilter}/${normalizedQuery}`;
 	return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 		className: "dwo-browse",
+		onDragOver: onWorkspaceDragOver,
+		onDrop: onWorkspaceDrop,
 		children: [
 			/* @__PURE__ */ (0, react_jsx_runtime.jsx)("style", { children: STYLES }),
 			/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
@@ -2430,30 +2732,38 @@ function GroupedBrowser(props) {
 				})]
 			}) : /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 				className: "dwo-tree-body",
-				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)(_deepseek_ai_dsh_client_ui_primitives.AnimatedRows, {
-					className: "dwo-list",
-					role: "tree",
-					label: messages.organizeTitle,
-					rowKeys,
-					ready: sessionReady,
-					resetKey: animationResetKey,
-					children: [
-						listedGroups.map((group) => groupNode(group, 0)),
-						listedGroups.length > 0 && listedUngrouped.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-							className: "dwo-sep",
-							children: messages.ungroupedWorkspaces
-						}),
-						listedUngrouped.map((workspace) => workspaceRow(workspace, 0)),
-						unownedNode(unowned),
-						listedGroups.length === 0 && listedUngrouped.length === 0 && unowned.length === 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-							className: "dwo-empty",
-							children: messages.noWorkspaces
-						})
-					]
-				}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-					className: "dwo-fade",
-					"aria-hidden": "true"
-				})]
+				children: [
+					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)(_deepseek_ai_dsh_client_ui_primitives.AnimatedRows, {
+						className: "dwo-list",
+						role: "tree",
+						label: messages.organizeTitle,
+						rowKeys,
+						ready: sessionReady,
+						resetKey: animationResetKey,
+						children: [
+							listedGroups.map((group) => groupNode(group, 0)),
+							listedGroups.length > 0 && listedUngrouped.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+								className: "dwo-sep",
+								children: messages.ungroupedWorkspaces
+							}),
+							listedUngrouped.map((workspace) => workspaceRow(workspace, 0)),
+							unownedNode(unowned),
+							listedGroups.length === 0 && listedUngrouped.length === 0 && unowned.length === 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+								className: "dwo-empty",
+								children: messages.noWorkspaces
+							})
+						]
+					}),
+					workspaceDrag !== null && groupOfWorkspace.has(workspaceDrag.workspaceId) && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: `dwo-drop-out${workspaceDrag.over?.kind === "ungrouped" ? " drop-into" : ""}`,
+						"data-drop-ungrouped": "",
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconFolderOpenOutlineRegular, { size: 14 }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: messages.dropOutOfGroup })]
+					}),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: "dwo-fade",
+						"aria-hidden": "true"
+					})
+				]
 			}),
 			menu !== void 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Menu, {
 				open: true,

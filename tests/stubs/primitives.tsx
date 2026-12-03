@@ -91,6 +91,17 @@ export function AnimatedRows({ children, className, role, label, rowKeys, ready,
   )
 }
 
+/**
+ * Row drag-preview double.
+ *
+ * jsdom implements no drag image and the preview itself is shell artwork; what
+ * the component tests need is the hook existing and being callable from the
+ * browser. The drag state and the document edit are asserted instead.
+ */
+export function useRowDragPreview(_className: string, _inheritedProperties?: readonly string[]) {
+  return { start: (_event: unknown) => undefined, clear: () => false }
+}
+
 /** State dot double exposing the state it was asked to paint. */
 export function StateDot({ state, size }: { state: string; size?: number | undefined; className?: string | undefined }) {
   return <span data-state-dot={state} data-size={size ?? ''} />
