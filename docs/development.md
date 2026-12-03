@@ -152,6 +152,49 @@ rows, archived rows. The pinned block is the only partition whose order is not t
 caller's. A pinned row also carries the non-interactive marker the shipped row
 has, kept out of the strip so it never becomes a second control.
 
+## Workspace drag is HTML5 drag and drop
+
+Workspace rows carry `draggable` and the browser's native drag events, not a
+pointer-tracking reimplementation. The shipped tree drags the same way, and the
+native gesture already arbitrates with text selection, OS file drags, and the
+shell's window drag regions. The drop-target contract is carried by attributes:
+`data-drop-workspace` + `data-drop-group` on a grouped row, `data-drop-group` on
+a group header, and `data-drop-ungrouped` on the transient strip. `drag.ts`
+resolves those from the event target and owns the document edit; the browser
+owns only the source id and the current marker.
+
+Two rules are worth keeping:
+
+- **Commit on `drop`, not `dragend`.** A `dragend` also fires after Escape and
+  after a release outside every target, so committing there would apply the last
+  row that happened to be hovered. `dragend` only clears the source state.
+- **Only grouped rows are insert targets.** The document stores order inside a
+  group, but an ungrouped Workspace's order is the official registry's, which
+  this plugin does not write. Offering a line between ungrouped rows would
+  promise an order a reload cannot keep. The "Move out of group" strip exists so
+  a grouped row still has a target for leaving, even when the ungrouped list is
+  empty.
+
+The drag state is nullable and checked by every handler, so a drag that started
+in another window (or another plugin's tree) is inert. `dragover` fires
+continuously; `sameWorkspaceDrop` keeps it from re-rendering unless the resolved
+target changed.
+
+The row preview is one `useRowDragPreview` at the browser root rather than one
+per row: it snapshots whichever row started the drag into an offscreen copy, and
+the rows are built in map callbacks where a hook cannot be called. Its inherited
+custom properties include `--dsh-workspace-indent`, so the snapshot keeps the
+source row's alignment.
+
+HTML5 drag and drop needs a mouse. The row menu keeps "Move to group" and "Move
+out of group" as the touch and keyboard path; the drag feature is an addition,
+not the only way to edit placement.
+
+jsdom implements no `DragEvent`, and Testing Library's fallback `Event` drops
+`clientY` from the init — so the component tests install a `MouseEvent` subclass
+as `DragEvent` before firing one. Without it every pointer lands at `0,0` and
+the before/after half cannot be tested.
+
 ## Blank sessions
 
 `SessionSummary.blank` marks a provisional "new session" that keeps its id
