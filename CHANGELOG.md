@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+_Nothing yet._
+
+## [0.4.0] - 2026-12-03
+
 ### Added
 
 - Workspace rows can be dragged. Dropping a row on a group header appends it
@@ -325,7 +329,8 @@ First public release.
   git install that declares `prepare` is rejected outright. The artifacts travel
   with the repository and CI fails if a rebuild differs from them.
 
-[Unreleased]: https://github.com/GT-610/dsh-workspace-organize/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/GT-610/dsh-workspace-organize/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/GT-610/dsh-workspace-organize/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/GT-610/dsh-workspace-organize/compare/v0.2.3...v0.3.0
 [0.2.3]: https://github.com/GT-610/dsh-workspace-organize/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/GT-610/dsh-workspace-organize/compare/v0.2.1...v0.2.2
