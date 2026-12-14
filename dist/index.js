@@ -317,11 +317,13 @@ function apply(ctx) {
 			reply(500, { error: "internal error" });
 		}
 	};
-	return webServer.register({
+	const route = {
 		kind: "exact",
 		path: GROUP_ROUTE,
-		handler
-	});
+		handler,
+		auth: "anonymous"
+	};
+	return webServer.register(route);
 }
 //#endregion
 export { apply, inject };

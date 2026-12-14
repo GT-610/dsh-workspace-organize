@@ -21,7 +21,7 @@
 
 ## 安装
 
-需要 DSH `>= 0.2.2-rc.3`；构建和测试需要 Node.js `>= 22.19.0`。
+需要 DSH `0.2.2` 或 `0.3.0`；构建和测试需要 Node.js `>= 22.19.0`。
 
 从 npm 安装：
 
@@ -122,6 +122,7 @@ pnpm build        # tsdown → dist/
 pnpm check:bundle # 客户端产物只能请求外壳的基线模块
 pnpm check:locale # 插件卡片的标题与描述
 pnpm check        # 以上全部
+pnpm switch:dsh 0.3.0-rc.1  # 切换开发依赖到另一条 DSH 线
 ```
 
 - `dist/` 提交进仓库，DSH 安装后直接加载；CI 会重建并比对，防止与源码脱节。
@@ -130,10 +131,13 @@ pnpm check        # 以上全部
 - 组件测试用 `tests/stubs/primitives.tsx` 替代官方 primitives，因为其 ESM 入口不声明实际运行时依赖。
 - `locale/en.json`、`locale/zh.json` 只是插件卡片的标题与描述；界面文案全部在 `src/client/i18n.ts`。
 - `assets/icon-180.png` 是商店列表用的 180px 栅格图，不进 npm 包（包图标是 `icon.svg`）。
-- 与外壳打交道的坑——遮蔽槽位、右键仲裁、空白会话、Host 与客户端的重载差异——记在 [`docs/development.md`](docs/development.md)。
+- 遮蔽后官方浏览器不再挂载；入口崩溃时槽位会静默退场，`CrashReporter` 在退场前打印错误。槽位把数据以 selector hook 传入（如 `useSessions(s => s)`），不是 store。
+- 客户端改动刷新页面生效，Host 改动（`src/index.ts`、`src/host/`）需要重启 DSH。
+- 发布是改版本号、提交、推 `v<version>` 标签；`publish.yml` 校验标签与 `package.json` 一致后发布。
 
 ## 兼容性
 
+- 同一份 `dist/` 支持 DSH 0.2.2 与 0.3.0。0.3.0 换了会话状态包、路由默认要求鉴权，两处差异由插件内部吸收，CI 对两条线分别验证。
 - 文案跟随 DSH 语言设置，切换无需刷新。
 - 仅提供 web 半边，桌面外壳与浏览器行为一致。
 - 与右键菜单插件共存。遮蔽槽位不会渲染官方会话行的子槽位，因此其他插件贡献的**行尾按钮**与**行装饰**不会出现在分组树上；**菜单**不会丢——会话行打开的是外壳共用的右键菜单，官方与第三方贡献的行都在里面。

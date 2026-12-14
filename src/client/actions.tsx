@@ -7,7 +7,7 @@
  * `single` slot this plugin shadows, and a shadowing entry never receives a
  * declared hole's children. Each asks the same `useSessionAccess` endpoint its
  * shipped counterpart asks, so a peer that may not act on the Session sees no
- * control for it. `docs/development.md` records the rest.
+ * control for it.
  */
 import {
   IconArchiveOutlineRegular,

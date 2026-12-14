@@ -130,5 +130,10 @@ export function apply(ctx: Context): (() => void) | undefined {
     }
   }
 
-  return webServer.register({ kind: 'exact', path: GROUP_ROUTE, handler })
+  // 0.3.0 gates named routes with an auth policy (default `required`); 0.2.2 has
+  // none. `anonymous` keeps the documented loopback-readable behavior, and
+  // 0.3.0 still applies Connection's source checks to it. The cast bridges the
+  // two `WebRoute` shapes.
+  const route = { kind: 'exact', path: GROUP_ROUTE, handler, auth: 'anonymous' } as const
+  return webServer.register(route as Parameters<typeof webServer.register>[0])
 }

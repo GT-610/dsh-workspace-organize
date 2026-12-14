@@ -6,7 +6,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-_Nothing yet._
+### Added
+
+- DSH `0.3.0` support from the same source and the same `dist/`. DSH moved the
+  Session status hook and its types from `@deepseek-ai/dsh-client-ui-session` to
+  `@deepseek-ai/dsh-client-ui-session-status`; the tree now reads the status
+  fields both releases share through a structural type, so one build serves
+  `0.2.2` and `0.3.0` and the client bundle is unchanged.
+- `pnpm switch:dsh <version>` repoints the development dependencies at the other
+  DSH line, and a `compat` CI job typechecks, lints, tests, and builds the same
+  sources against `0.3.0-rc.1` on every run.
+
+### Fixed
+
+- The group route keeps its documented anonymous access on DSH `0.3.0`, where
+  named host routes now default to requiring authentication. The route declares
+  `auth: 'anonymous'` explicitly (the `0.2.2` route type has no such member, so
+  the registration is cast to the installed release's parameter type); `0.3.0`
+  still applies its connection source checks to the anonymous route.
 
 ## [0.4.0] - 2026-12-03
 
