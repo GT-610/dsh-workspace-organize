@@ -130,12 +130,10 @@ export function apply(ctx: Context): (() => void) | undefined {
     }
   }
 
-  // DSH 0.3.0 gates every named route with an auth policy and defaults it to
-  // `required`; 0.2.2 has no policy at all. Declaring `anonymous` keeps the
-  // documented behavior on both releases: the document stays readable on the
-  // loopback listener, and 0.3.0's Connection still applies its source checks to
-  // an anonymous route. The 0.2.2 `WebRoute` type has no `auth` member, so the
-  // cast bridges the two type surfaces rather than weakening this one.
+  // 0.3.0 gates named routes with an auth policy (default `required`); 0.2.2 has
+  // none. `anonymous` keeps the documented loopback-readable behavior, and
+  // 0.3.0 still applies Connection's source checks to it. The cast bridges the
+  // two `WebRoute` shapes.
   const route = { kind: 'exact', path: GROUP_ROUTE, handler, auth: 'anonymous' } as const
   return webServer.register(route as Parameters<typeof webServer.register>[0])
 }

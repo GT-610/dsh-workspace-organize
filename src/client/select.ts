@@ -14,13 +14,10 @@ import type { Messages, TimeBucket } from './i18n.ts'
 /**
  * The part of the unified Session status this tree reads.
  *
- * Declared structurally rather than imported, because DSH moved the type
- * between releases: 0.2.2 publishes `SessionStatus`/`SessionStatusSnapshot` from
- * `@deepseek-ai/dsh-client-ui-session`, and 0.3.0 moves both to
- * `@deepseek-ai/dsh-client-ui-session-status` with a new required
- * `completionFailed` member. Naming only the members this plugin reads keeps one
- * source compiling against either release, and a value from either release's
- * hook is assignable here.
+ * Structural rather than imported: DSH 0.2.2 publishes the status types from
+ * `ui-session`, and 0.3.0 moves them to `ui-session-status` with one more
+ * required member. Naming only what is read keeps one source compiling against
+ * either release.
  */
 export interface SessionStatusView {
   /** Latest known running state; absent until a baseline or event establishes it. */

@@ -21,7 +21,7 @@
 
 ## 安装
 
-需要 DSH `0.2.2` 或 `0.3.0`（`engines.dsh` 为 `>= 0.2.2-rc.3`）；构建和测试需要 Node.js `>= 22.19.0`。
+需要 DSH `0.2.2` 或 `0.3.0`；构建和测试需要 Node.js `>= 22.19.0`。
 
 从 npm 安装：
 
@@ -122,12 +122,11 @@ pnpm build        # tsdown → dist/
 pnpm check:bundle # 客户端产物只能请求外壳的基线模块
 pnpm check:locale # 插件卡片的标题与描述
 pnpm check        # 以上全部
-pnpm switch:dsh 0.3.0-rc.1  # 把开发依赖切到另一条 DSH 线，再 pnpm install
+pnpm switch:dsh 0.3.0-rc.1  # 切换开发依赖到另一条 DSH 线
 ```
 
 - `dist/` 提交进仓库，DSH 安装后直接加载；CI 会重建并比对，防止与源码脱节。
-- 同一份源码与产物同时支持 DSH 0.2.2 和 0.3.0。两版之间 `useSessionStatus` 换了包，路由鉴权默认值也变了；插件只用两版共有的结构类型和显式 `auth: 'anonymous'` 吸收差异，兼容层很小，细节见 [`docs/development.md`](docs/development.md)。
-- 类型来自官方包，槽位契约漂移会先被 `pnpm typecheck` 拦住。`types/session-status-compat.d.ts` 只在 0.2.2 依赖下代替缺失的 `ui-session-status` 包。
+- 类型来自官方包，槽位契约漂移会先被 `pnpm typecheck` 拦住。
 - 客户端产物是闭包工厂；CSS 全局注入，类名带 `dwo-`；文案走 Client locale 服务。
 - 组件测试用 `tests/stubs/primitives.tsx` 替代官方 primitives，因为其 ESM 入口不声明实际运行时依赖。
 - `locale/en.json`、`locale/zh.json` 只是插件卡片的标题与描述；界面文案全部在 `src/client/i18n.ts`。
@@ -136,7 +135,7 @@ pnpm switch:dsh 0.3.0-rc.1  # 把开发依赖切到另一条 DSH 线，再 pnpm 
 
 ## 兼容性
 
-- 同一份 `dist/` 同时支持 DSH 0.2.2 与 0.3.0，CI 两条线分别跑类型检查、lint、测试与构建。0.3.0 起会话状态钩子搬到 `ui-session-status`，宿主路由默认要求鉴权；插件读取两版共有的状态字段，并显式声明匿名路由（0.3.0 仍保留来源校验），所以行为与 0.2.2 一致。
+- 同一份 `dist/` 支持 DSH 0.2.2 与 0.3.0。0.3.0 换了会话状态包、路由默认要求鉴权，两处差异由插件内部吸收，CI 对两条线分别验证。
 - 文案跟随 DSH 语言设置，切换无需刷新。
 - 仅提供 web 半边，桌面外壳与浏览器行为一致。
 - 与右键菜单插件共存。遮蔽槽位不会渲染官方会话行的子槽位，因此其他插件贡献的**行尾按钮**与**行装饰**不会出现在分组树上；**菜单**不会丢——会话行打开的是外壳共用的右键菜单，官方与第三方贡献的行都在里面。

@@ -21,7 +21,7 @@ A DSH plugin that groups sidebar workspaces into named groups and browses them a
 
 ## Install
 
-Requires DSH `0.2.2` or `0.3.0` (`engines.dsh` is `>= 0.2.2-rc.3`); building and testing need Node.js `>= 22.19.0`.
+Requires DSH `0.2.2` or `0.3.0`; building and testing need Node.js `>= 22.19.0`.
 
 Install from npm:
 
@@ -122,12 +122,11 @@ pnpm build        # tsdown → dist/
 pnpm check:bundle # the client artifact may only request the shell baseline
 pnpm check:locale # the plugin card's title and description
 pnpm check        # all of the above
-pnpm switch:dsh 0.3.0-rc.1  # repoint the dev dependencies at the other DSH line, then install
+pnpm switch:dsh 0.3.0-rc.1  # repoint the dev dependencies at the other DSH line
 ```
 
 - `dist/` is committed and is what DSH loads; CI rebuilds it and fails on any diff.
-- One source and one artifact serve both DSH 0.2.2 and 0.3.0. `useSessionStatus` changed packages between them and the host route's auth default changed; the plugin absorbs both with a structural status type and an explicit `auth: 'anonymous'`, so the compatibility layer stays small. Details in [`docs/development.md`](docs/development.md).
-- Types come from the published packages, so slot-contract drift fails `pnpm typecheck` first. `types/session-status-compat.d.ts` stands in for the `ui-session-status` package only under the 0.2.2 dependencies.
+- Types come from the published packages, so slot-contract drift fails `pnpm typecheck` first.
 - The client artifact is a closure factory; CSS is global with a `dwo-` prefix; copy goes through the Client locale service.
 - Component tests substitute `tests/stubs/primitives.tsx` for the shipped primitives, whose ESM entry does not declare its runtime imports.
 - `locale/en.json` and `locale/zh.json` are the plugin card's title and description only; every UI string lives in `src/client/i18n.ts`.
@@ -136,7 +135,7 @@ pnpm switch:dsh 0.3.0-rc.1  # repoint the dev dependencies at the other DSH line
 
 ## Compatibility
 
-- The same `dist/` runs on DSH 0.2.2 and 0.3.0, and CI typechecks, lints, tests, and builds both lines separately. On 0.3.0 the Session status hook moved to `ui-session-status` and named host routes default to requiring authentication; the plugin reads the status fields both releases share and declares its route anonymous explicitly (0.3.0 still applies its source checks), so behavior matches 0.2.2.
+- One `dist/` runs on DSH 0.2.2 and 0.3.0. The status hook package and the host route's auth default differ between them; the plugin absorbs both, and CI verifies each line.
 - Copy follows the DSH language setting; switching languages needs no reload.
 - Web half only. The desktop shell and a browser behave the same.
 - Coexists with right-click plugins. Shadowing does not render the official session-row child seats, so another plugin's **hover buttons** and **row decorations** do not appear on grouped rows; **menus** do, because a session row opens the shell's shared context menu, which carries every official and third-party contribution.

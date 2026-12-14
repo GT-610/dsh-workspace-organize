@@ -22,9 +22,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
-// `useSessionStatus` lives in ui-session on DSH 0.2.2 and in ui-session-status
-// from 0.3.0 on. Both imports are type-only, so the built bundle names neither
-// package; the 0.2.2 build resolves the second one to `types/session-status-compat.d.ts`.
+// `useSessionStatus` moved from ui-session to ui-session-status in 0.3.0. Both
+// imports are type-only; the 0.2.2 build shims the second one in `types/`.
 import type {} from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
