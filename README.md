@@ -131,7 +131,9 @@ pnpm switch:dsh 0.3.0-rc.1  # 切换开发依赖到另一条 DSH 线
 - 组件测试用 `tests/stubs/primitives.tsx` 替代官方 primitives，因为其 ESM 入口不声明实际运行时依赖。
 - `locale/en.json`、`locale/zh.json` 只是插件卡片的标题与描述；界面文案全部在 `src/client/i18n.ts`。
 - `assets/icon-180.png` 是商店列表用的 180px 栅格图，不进 npm 包（包图标是 `icon.svg`）。
-- 与外壳打交道的坑——遮蔽槽位、右键仲裁、空白会话、Host 与客户端的重载差异——记在 [`docs/development.md`](docs/development.md)。
+- 遮蔽后官方浏览器不再挂载；入口崩溃时槽位会静默退场，`CrashReporter` 在退场前打印错误。槽位把数据以 selector hook 传入（如 `useSessions(s => s)`），不是 store。
+- 客户端改动刷新页面生效，Host 改动（`src/index.ts`、`src/host/`）需要重启 DSH。
+- 发布是改版本号、提交、推 `v<version>` 标签；`publish.yml` 校验标签与 `package.json` 一致后发布。
 
 ## 兼容性
 

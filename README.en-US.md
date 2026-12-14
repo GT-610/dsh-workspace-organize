@@ -131,7 +131,9 @@ pnpm switch:dsh 0.3.0-rc.1  # repoint the dev dependencies at the other DSH line
 - Component tests substitute `tests/stubs/primitives.tsx` for the shipped primitives, whose ESM entry does not declare its runtime imports.
 - `locale/en.json` and `locale/zh.json` are the plugin card's title and description only; every UI string lives in `src/client/i18n.ts`.
 - `assets/icon-180.png` is the 180px raster for the storefront listing; it is not part of the npm package (the package icon is `icon.svg`).
-- Harness-specific gotchas — slot shadowing, right-click arbitration, blank sessions, the Host/Client reload asymmetry — live in [`docs/development.md`](docs/development.md).
+- Shadowing leaves the shipped browser unmounted; a crashing entry makes the slot abdicate silently, so `CrashReporter` logs the error before it does. Slot data arrives as selector hooks (`useSessions(s => s)`), not stores.
+- A client change takes effect on reload; a host change (`src/index.ts`, `src/host/`) needs a DSH restart.
+- A release is a version bump, a commit, and a pushed `v<version>` tag; `publish.yml` checks the tag against the manifest and publishes.
 
 ## Compatibility
 
