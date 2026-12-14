@@ -9,8 +9,30 @@
 import type { SessionListState, SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session/client'
 import type { Messages, TimeBucket } from './i18n.ts'
+
+/**
+ * The part of the unified Session status this tree reads.
+ *
+ * Declared structurally rather than imported, because DSH moved the type
+ * between releases: 0.2.2 publishes `SessionStatus`/`SessionStatusSnapshot` from
+ * `@deepseek-ai/dsh-client-ui-session`, and 0.3.0 moves both to
+ * `@deepseek-ai/dsh-client-ui-session-status` with a new required
+ * `completionFailed` member. Naming only the members this plugin reads keeps one
+ * source compiling against either release, and a value from either release's
+ * hook is assignable here.
+ */
+export interface SessionStatusView {
+  /** Latest known running state; absent until a baseline or event establishes it. */
+  readonly running: boolean | undefined
+  /** Highest-precedence domain request awaiting user interaction. */
+  readonly pendingInteraction: { readonly kind: string } | undefined
+  /** Whether an unobserved stop still needs acknowledgement. */
+  readonly completionUnread: boolean
+}
+
+/** Current UI status indexed by Session identity, in either release's shape. */
+export type SessionStatusSnapshot = ReadonlyMap<SessionId, SessionStatusView>
 
 /** State a row's leading dot can be in, in the shipped primitive's vocabulary. */
 type RowState = 'idle' | 'warning' | 'ongoing' | 'done'

@@ -54,7 +54,8 @@
       "platform": "web",
       "immediately": true,
       "inject": [
-        "@deepseek-ai/dsh-client-locale"
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-session-status"
       ]
     }
   },
@@ -68,11 +69,12 @@
     "test:watch": "vitest",
     "check:bundle": "node scripts/check-client-purity.mjs",
     "check:locale": "node scripts/check-locale.mjs",
+    "switch:dsh": "node scripts/switch-dsh-version.mjs",
     "check": "tsc --noEmit && oxlint && vitest run && tsdown && node scripts/check-client-purity.mjs && node scripts/check-locale.mjs",
     "prepublishOnly": "npm run check"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "~4.1.0"
+    "@deepseek-ai/cordis": "~4.1.0 || ~4.2.0"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/cordis": {

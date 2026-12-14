@@ -9,7 +9,6 @@ import { describe, expect, it } from 'vitest'
 import type { SessionListState, SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { SessionStatus, SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session/client'
 import { messages } from './i18n.ts'
 import {
   contentSessionIds,
@@ -22,6 +21,8 @@ import {
   visibleSessionIds,
   type ArchivedFilter,
   type SessionSelection,
+  type SessionStatusSnapshot,
+  type SessionStatusView as SessionStatus,
 } from '../src/client/select.ts'
 
 const id = (value: string): SessionId => value as SessionId

@@ -245,3 +245,58 @@ the baseline is not a build error — it is a runtime failure that silently fall
 back to the shipped browser. `tsdown.config.ts` keeps the baseline out of the
 artifact, `scripts/check-client-purity.mjs` refuses an artifact that requests
 anything else, and `tests/bundle.spec.ts` checks that the two lists still agree.
+
+## Two DSH releases, one artifact
+
+The plugin supports DSH `0.2.2` (`>= 0.2.2-rc.3`) and `0.3.0` (`>= 0.3.0-rc.1`);
+older releases are not supported. One source and one built `dist/` serve both.
+The artifact itself is version-agnostic — it requires only `react`,
+`react/jsx-runtime` and `@deepseek-ai/dsh-client-ui-primitives`, and the client
+half of it is byte-identical under either dependency set.
+
+Three surface differences need code, all small:
+
+- **`useSessionStatus` changed packages.** On 0.2.2 the hook and its types are
+  declared by `@deepseek-ai/dsh-client-ui-session`; from 0.3.0 they live in
+  `@deepseek-ai/dsh-client-ui-session-status`, and `ui-session` stops declaring
+  the hook. `src/client/select.ts` therefore names the status members it reads
+  as a local structural type, and `src/client/index.tsx` imports both
+  specifiers for their type side effects only, so neither package lands in the
+  bundle. Under the 0.2.2 dependencies the new specifier resolves to
+  `types/session-status-compat.d.ts`, an empty module declaration; under 0.3.0
+  the real package supplies the augmentation and the empty declaration merges
+  into it, which TypeScript accepts.
+- **The status hook's service is not injected.** The 0.3.0 migration guide asks
+  callers of `useSessionStatus` to add `'uiSession.sessionStatus'` to the Cordis
+  `inject`. That service does not exist on 0.2.2, and a static `inject` for it
+  would leave the plugin permanently inactive there. The browser reads the hook
+  from its slot props, and `CrashReporter` already turns a missing standard prop
+  into a logged crash plus the slot's own fallback, so the plugin takes that
+  path instead of splitting the build. The package is listed in
+  `dsh.client.inject` because the loader treats an absent row there as nothing
+  to preload (`arriveGraphRow`), which is true on both releases.
+- **Named host routes changed their auth default.** 0.3.0 added
+  `WebRoute.auth`, defaulting to `required`; 0.2.2 has no policy at all.
+  `src/index.ts` declares `auth: 'anonymous'` and casts the route to the
+  installed release's `register` parameter type, because the legacy `WebRoute`
+  has no such member. On 0.3.0 an anonymous route still goes through
+  Connection's source checks, so this keeps the documented behavior (readable on
+  the loopback listener) rather than widening it.
+
+`package.json` pins the 0.2.2 line, which is what the committed `dist/` is built
+with. To work or test against the other line:
+
+```sh
+pnpm switch:dsh 0.3.0-rc.1   # rewrites every @deepseek-ai/dsh-* pin, adds the status package, moves Cordis
+pnpm install --no-frozen-lockfile
+pnpm check
+git checkout package.json pnpm-lock.yaml dist
+```
+
+The script refuses a release with no Cordis mapping, because the root Cordis
+copy has to match the one the client packages resolve or their
+`declare module '@deepseek-ai/cordis'` augmentations attach to a different
+declaration file. CI runs the same script in the `compat` job (typecheck, lint,
+tests, build, bundle purity) and never compares the committed artifact there:
+that artifact is built from the default line, and only its sourcemap records the
+dependency paths.
