@@ -8,6 +8,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 _Nothing yet._
 
+## [Unreleased]
+
+### Changed
+
+- Supported DSH is now `>=0.2.2-rc.5 <0.4.0-0`. Releases before `0.2.2-rc.5`
+  are dropped, and the upper bound keeps a future `0.4.0` line from inheriting a
+  compatibility claim it has not been tested against.
+- `pnpm switch:dsh` moves React with the DSH line (18.3 on `0.2.2`, 19.3 on
+  `0.3.0`), so the compat CI job typechecks and tests the React its target shell
+  actually supplies. The job now targets `0.3.0-rc.2`, whose published types are
+  identical to `0.3.0-rc.1`; the sources need no change for it.
+- The committed `dist/` is now built against `0.2.2-rc.5` instead of
+  `0.2.2-rc.3`. Sources are unchanged; only the client sourcemap's pnpm
+  virtual-store paths move with the pins.
+
 ## [0.5.0] - 2026-12-14
 
 ### Added

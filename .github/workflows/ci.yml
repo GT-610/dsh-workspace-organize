@@ -68,7 +68,8 @@ jobs:
   # The plugin promises the same source and artifact on two DSH releases. The
   # job above pins the 0.2.2 line the committed `dist/` is built with; this one
   # re-targets the same sources at the newer line, where the Session status hook
-  # lives in its own package and the host route carries an auth policy.
+  # lives in its own package, the host route carries an auth policy, and the
+  # shell supplies React 19 instead of React 18.
   compat:
     name: DSH 0.3.0 channel
     runs-on: ubuntu-latest
@@ -85,11 +86,11 @@ jobs:
           node-version: 24
           cache: pnpm
 
-      # Rewrites every `@deepseek-ai/dsh-*` pin and adds the Session status
-      # package this line publishes separately. See the script for why the
-      # Cordis range moves with it.
-      - name: Target DSH 0.3.0-rc.1
-        run: node scripts/switch-dsh-version.mjs 0.3.0-rc.1
+      # Rewrites every `@deepseek-ai/dsh-*` pin, adds the Session status package
+      # this line publishes separately, and installs the React 19 copy its shell
+      # provides. See the script for why Cordis and React move with the line.
+      - name: Target DSH 0.3.0-rc.2
+        run: node scripts/switch-dsh-version.mjs 0.3.0-rc.2
 
       # The lockfile pins the other line, so it is rewritten here rather than
       # required to match.
