@@ -8,22 +8,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 _Nothing yet._
 
-## [Unreleased]
-
-### Changed
-
-- Supported DSH is now `>=0.2.2-rc.5 <0.4.0-0`. Releases before `0.2.2-rc.5`
-  are dropped, and the upper bound keeps a future `0.4.0` line from inheriting a
-  compatibility claim it has not been tested against.
-- `pnpm switch:dsh` moves React with the DSH line (18.3 on `0.2.2`, 19.3 on
-  `0.3.0`), so the compat CI job typechecks and tests the React its target shell
-  actually supplies. The job now targets `0.3.0-rc.2`, whose published types are
-  identical to `0.3.0-rc.1`; the sources need no change for it.
-- The committed `dist/` is now built against `0.2.2-rc.5` instead of
-  `0.2.2-rc.3`. Sources are unchanged; only the client sourcemap's pnpm
-  virtual-store paths move with the pins.
-
-## [0.5.0] - 2026-12-14
+## [0.5.0] - 2026-12-15
 
 ### Added
 
@@ -31,10 +16,20 @@ _Nothing yet._
   Session status hook and its types from `@deepseek-ai/dsh-client-ui-session` to
   `@deepseek-ai/dsh-client-ui-session-status`; the tree now reads the status
   fields both releases share through a structural type, so one build serves
-  `0.2.2` and `0.3.0` and the client bundle is unchanged.
+  `0.2.2-rc.5` and `0.3.0` and the client bundle is unchanged.
 - `pnpm switch:dsh <version>` repoints the development dependencies at the other
-  DSH line, and a `compat` CI job typechecks, lints, tests, and builds the same
-  sources against `0.3.0-rc.1` on every run.
+  DSH line — every SDK pin, Cordis (4.1 on `0.2.2`, 4.2 on `0.3.0`), and the
+  React its shell supplies (18.3, or 19.3 for `0.3.0`) — and a `compat` CI job
+  typechecks, lints, tests, and builds the same sources against the newer line
+  on every run.
+
+### Changed
+
+- Supported DSH is `>=0.2.2-rc.5 <0.4.0-0`. Releases before `0.2.2-rc.5` are
+  dropped, and the upper bound keeps a future `0.4.0` line from inheriting a
+  compatibility claim it has not been tested against.
+- The committed `dist/` is built against `0.2.2-rc.5`. Sources are unchanged;
+  only the client sourcemap's pnpm virtual-store path moves with the pins.
 
 ### Fixed
 
