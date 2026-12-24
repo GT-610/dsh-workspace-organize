@@ -66,12 +66,12 @@ jobs:
         run: pnpm run check:locale
 
   # The plugin promises the same source and artifact on two DSH releases. The
-  # job above pins the 0.2.2 line the committed `dist/` is built with; this one
-  # re-targets the same sources at the newer line, where the Session status hook
-  # lives in its own package, the host route carries an auth policy, and the
-  # shell supplies React 19 instead of React 18.
+  # job above pins the 0.3 line the committed `dist/` is built with; this one
+  # re-targets the same sources at the 0.4 alpha, where a workspace owns an
+  # environment (one or more directories), the workspace edit action replaced
+  # rename, and Cordis service keys and listener options took their new forms.
   compat:
-    name: DSH 0.3.0 channel
+    name: DSH 0.4.0 channel
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -80,17 +80,17 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          # The 0.3 line runs on a newer Node than the default job; the latest
-          # 24.x is what this branch is exercised on. No artifact comparison
-          # happens here, so the Node version cannot mask a build drift.
+          # Both supported lines run on Node 24; the latest 24.x is what this
+          # branch is exercised on. No artifact comparison happens here, so the
+          # Node version cannot mask a build drift.
           node-version: 24
           cache: pnpm
 
-      # Rewrites every `@deepseek-ai/dsh-*` pin, adds the Session status package
-      # this line publishes separately, and installs the React 19 copy its shell
-      # provides. See the script for why Cordis and React move with the line.
-      - name: Target DSH 0.3.0-rc.2
-        run: node scripts/switch-dsh-version.mjs 0.3.0-rc.2
+      # Rewrites every `@deepseek-ai/dsh-*` pin and installs the Cordis and
+      # React copies this line's shell provides. See the script for why they
+      # move with the line.
+      - name: Target DSH 0.4.0-alpha.1
+        run: node scripts/switch-dsh-version.mjs 0.4.0-alpha.1
 
       # The lockfile pins the other line, so it is rewritten here rather than
       # required to match.
