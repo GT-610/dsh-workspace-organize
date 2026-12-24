@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+_Nothing yet._
+
+## [0.6.0] - 2026-12-24
+
 ### Added
 
 - DSH `0.4.0-alpha.1` support from the same source and the same `dist/`. In
@@ -385,7 +389,8 @@ First public release.
   git install that declares `prepare` is rejected outright. The artifacts travel
   with the repository and CI fails if a rebuild differs from them.
 
-[Unreleased]: https://github.com/GT-610/dsh-workspace-organize/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/GT-610/dsh-workspace-organize/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/GT-610/dsh-workspace-organize/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/GT-610/dsh-workspace-organize/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/GT-610/dsh-workspace-organize/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/GT-610/dsh-workspace-organize/compare/v0.2.3...v0.3.0
