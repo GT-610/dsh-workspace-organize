@@ -4,24 +4,22 @@
 
 ![Awesome DSH Plugin](https://awesome-dsh-plugin.com/badge.svg)
 
-A DSH plugin that groups sidebar workspaces into named groups and browses them as group → workspace → session. Groups are a virtual layer the plugin owns; grouping itself never rewrites official data.
+A DSH plugin that groups sidebar workspaces into named groups and browses them as group → workspace → session. Groups are a virtual layer the plugin keeps on its own; they never rewrite official data.
 
 ## Features
 
-- **Three-level browsing.** Group → workspace → session. Row heights, type scale, and icons match the shipped sidebar, as does disclosure behavior; theming and menu appearance track the shell.
-- **Drag to organize.** Drag a workspace row onto a group header to append it there, or onto the upper/lower half of a row that already belongs to a group to insert it before/after. While a grouped row is dragging, a "Move out of group" strip appears below the list. Dragging edits only the group document, never official data; the row menu remains for touch and keyboard.
-- **Groups live on their own.** Groups are their own document, separate from the official workspace registry. Nothing about a workspace or session changes unless you ask for it.
-- **Rows follow the shipped rules.** Only the blank session the main view currently holds is shown, labeled "New Session"; subagent sessions get no row of their own and only their running count reaches the parent; sessions with no workspace go to "Ungrouped sessions" and stay openable.
-- **Session actions are DSH's own.** A session row opens the shell's shared context menu, so pin/unpin, rename, fork, copy session ID, archive/restore — and any session row another installed plugin contributes — are the verbs the shipped sidebar offers, with the shell's own dialogs and notices. Pinned rows lead their workspace (the retained New Session placeholder still leads) and carry a pin marker.
-- **Archive and restore.** In the default view, archiving removes the row from the list and its trailing button becomes "Restore from archive". The view menu switches between hidden, all, and archived-only, remembers the choice, and keeps archived rows visible in the last two.
-- **Running work is protected.** When a session still has a running turn, subagent, job, or reminder, the plugin lists the running work and stops it only after confirmation. A group confirmation acts only on what it counted.
-- **Group-level bulk actions.** Archive every session in a group or delete every workspace in it. The archive count covers only sessions that will actually be archived, excluding archived, blank, and subagent sessions; the delete count covers workspaces.
-- **Right-click menu.** Rows another plugin has claimed get no menu from this plugin, so two menus never stack.
-- **Disclosure choices persist.** Expand/collapse choices stay in localStorage across reloads.
+- **Grouped browsing.** Adds a group layer to the shipped sidebar. Row heights, type scale, icons, and disclosure behavior match the shipped sidebar; theming and menus follow the shell.
+- **Drag to organize.** Drag a workspace row onto a group header to add it to the end of that group. Drop it on the upper or lower half of a grouped workspace row to insert it before or after that row. While you drag a grouped workspace, a "Move out of group" strip appears at the bottom of the list; drop it there to move it out. The row menus do the same for keyboard and touch.
+- **What gets shown.** The sidebar keeps a single "New Session" placeholder for the blank session the main view currently holds. Subagent sessions get no row of their own and count toward the parent's running work only. Sessions with no workspace go under "Ungrouped sessions" and can still be opened.
+- **Session menus.** A session row opens the shell's shared context menu: pin, rename, fork, copy session ID, archive, and restore are all there, along with menu items other plugins contribute. The shell owns the related dialogs and notices. Pinned sessions lead their workspace (or the ungrouped list); the New Session placeholder still comes first.
+- **Archive and bulk actions.** Archive or restore a single session, archive every session in a group, or delete every workspace in a group. When sessions still have running turns, subagents, background jobs, or reminders, the plugin lists that work and stops it only after confirmation. The counts shown cover only the sessions or workspaces that will actually be processed.
+- **Search and folding.** Search sessions by title, or expand and collapse everything. Expansion state and the archive filter are kept in localStorage across reloads.
+- **Separate storage.** Groups are the plugin's own document, separate from the official workspace registry. Workspaces and sessions change only when you act on them.
+- **No stacked menus.** Rows another plugin has claimed get no menu from this plugin.
 
 ## Install
 
-Requires DSH `0.3.0-rc.5` or `0.4.0-alpha.1` (earlier releases are not supported; `0.5.0` and later are unverified); building and testing need Node.js `>= 22.19.0`.
+Requires DSH `0.3.0-rc.5` or `0.4.0-alpha.1`; earlier releases are not supported, and `0.5.0` and later are unverified. Building and testing need Node.js `>= 22.19.0`.
 
 Install from npm:
 
@@ -29,26 +27,75 @@ Install from npm:
 dsh plugin --profile <profile> add dsh-workspace-organize
 ```
 
-Or straight from GitHub:
+Install directly from GitHub:
 
 ```sh
 dsh plugin --profile <profile> add github:GT-610/dsh-workspace-organize
 ```
 
-A cloned checkout works too:
+Or clone the repository and install the local directory:
 
 ```sh
 git clone https://github.com/GT-610/dsh-workspace-organize
 dsh plugin --profile <profile> add /path/to/dsh-workspace-organize
 ```
 
-Restart DSH afterwards. `dist/` is committed, so a git install needs no build-script allowlist; a local package can also be installed from Settings → Plugins.
+Restart DSH afterwards. `dist/` is committed, so a git install needs no build-script allowlist. A local package can also be installed from Settings → Plugins.
 
-### Local development
+## Usage
+
+| Goal | What to do |
+| --- | --- |
+| Create a group | View options button in the header → New group |
+| Rename / dissolve a group | Right-click the group row, or ⋯ |
+| Archive every session in a group | Group row ⋯ → Archive all sessions in group… |
+| Delete every workspace in a group | Group row ⋯ → Delete all workspaces in group… |
+| Move or reorder workspaces by dragging | Drop on a group header (to the end of that group), or on the upper/lower half of a grouped workspace row (before/after it) |
+| Move a workspace into a group | Workspace row ⋯ → Move to group → pick a group |
+| Move a workspace out of its group | Drop it on the "Move out of group" strip, or workspace row ⋯ → Move out of group (only when the workspace is in a group) |
+| Start a session in this workspace | Workspace row ⋯ or the new-session button at the end of the row |
+| Pin / unpin a session | Pin button at the end of the session row, or the session row's ⋯ / context menu |
+| Rename / fork / copy session ID | Session row ⋯ / context menu |
+| Archive / restore one session | Archive button at the end of the session row, or the session row's ⋯ / context menu |
+| See archived sessions | View options button in the header → All sessions (show archived) / Only archived sessions |
+| Expand / collapse all | View options button in the header → Expand all / Collapse all |
+| Search sessions by title | Magnifier in the header |
+
+## Data and privacy
+
+- The group document lives in two places: `$DSH_HOME/storages/workspace-organize-groups.json` on the Host, and a localStorage mirror in the browser. Each save writes the mirror first; on load, the Host copy wins. An edit the Host refused needs the retry button, or it is lost after a reload.
+- Archive and pin state are official. The plugin only calls the official archive, restore, pin, and unpin operations; the actions in session menus are run by the shell.
+- Writes use a temporary file plus `rename`, in a serialized chain. The write route checks `Sec-Fetch-Site` / `Origin` and accepts a request with neither header as a non-browser call. Reads are unauthenticated, so keep the Host bound to a loopback address.
+- Limits are 200 groups, 500 workspaces per group, and 2,000 members in the whole document. Invalid documents are rejected whole, unknown fields dropped, and duplicate members removed. A request body over 2 MiB returns `413`; a JSON parse or validation failure returns `400`.
+
+## Compatibility
+
+- **Supported range.** `engines.dsh` is `>=0.3.0-rc.5 <0.5.0-0`: the current line is covered from its last RC (now `0.3.0-rc.5`, plus later 0.3 releases), and the next line up to its newest build (now `0.4.0-alpha.1`).
+- **Rolling forward.** Each new build of the next line becomes the compat CI target. Once that line has its last RC and the line after ships its alpha, raise the floor one line and drop the old line's compatibility shims. `next`-channel users get a full line of transition time, and `alpha`-channel upgraders never land on an unverified breaking change.
+- One `dist/` covers both lines. In 0.4 a workspace owns an environment (one or more directories), the workspace menu action moved from `workspace.rename` to `workspace.edit`, and Cordis service keys and listener options changed shape; none of that touches the slot hooks or the `workspaces` and `uiWorkspace` calls the plugin relies on, so the sources are shared with 0.3. CI verifies both lines with the Cordis and React versions their shells supply.
+- Copy follows the DSH language setting; switching languages needs no reload.
+- Web half only; the desktop shell and a browser behave the same.
+- Coexists with right-click plugins. Shadowing does not render the official session-row child slots, so **hover buttons** and **row decorations** from other plugins do not appear on grouped rows. **Menus** do: a session row opens the shell's shared context menu, which carries official and third-party items.
+- The trailing archive and pin buttons are the plugin's own restatement of the shipped pair, shown only when the same peer access the shipped buttons check allows. The shipped pair belongs to the child slots that are not rendered.
+
+## How it works
+
+```text
+sidebar.workspaces slot
+  ├─ shipped WorkspaceBrowser   priority 0 (stays registered)
+  └─ this plugin                priority -100 (renders)
+       ├─ reads official snapshots, calls official operations
+       └─ group document ←→ /api/workspace-organize
+            └─ $DSH_HOME/storages/workspace-organize-groups.json
+```
+
+The shipped entry stays in the same slot, so the child slots remain. The plugin takes over rendering at a lower priority and resolves official services lazily through `ctx.get`.
+
+## Development
 
 ```sh
 pnpm install
-pnpm build       # rebuild dist/ after changing sources
+pnpm build        # rebuild dist/ after changing sources
 ```
 
 Link the checkout into the profile's `node_modules`:
@@ -63,48 +110,7 @@ ln -s "$PWD" ~/.dsh/profiles/<profile>/node_modules/dsh-workspace-organize
 New-Item -ItemType SymbolicLink -Path "$env:USERPROFILE\.dsh\profiles\<profile>\node_modules\dsh-workspace-organize" -Target (Get-Location)
 ```
 
-After that, run `pnpm dev` (`tsdown --watch`). A Client change needs only a page reload; a Host change (`src/index.ts`, `src/host/`) needs a DSH restart.
-
-## Usage
-
-| Goal | Where |
-| --- | --- |
-| Create a group | Header view-options button → New group |
-| Rename / ungroup a group | Right-click or ⋯ on the group row |
-| Archive every session in a group | Group row ⋯ → Archive all sessions in group… |
-| Delete every workspace in a group | Group row ⋯ → Delete all workspaces in group… |
-| Move or reorder a workspace by dragging | Drop on a group header (append), above/below a workspace row that already belongs to a group (insert), or on the "Move out of group" strip |
-| Move a workspace into a group | Workspace row ⋯ → Move to group → pick one |
-| Move a workspace out of its group | Workspace row ⋯ → Move out of group (only while it is in one) |
-| Start a session in a workspace | Workspace row ⋯ or the trailing new-session button |
-| Pin / unpin a session | Trailing pin button on the session row, or its ⋯ / context menu |
-| Rename / fork / copy a session ID | Session row ⋯ / context menu (DSH's own rows) |
-| Archive / restore one session | Trailing archive button on the session row, or its ⋯ / context menu |
-| See archived sessions | Header view-options button → All sessions (show archived) / Only archived sessions |
-| Expand / collapse everything | Header view-options button → Expand all / Collapse all |
-| Search sessions by title | Header magnifier |
-
-## Data and privacy
-
-- The group document exists in two places: `$DSH_HOME/storages/workspace-organize-groups.json` on the Host and a localStorage mirror in the browser. Every save writes the mirror first and the Host copy wins on load — an edit the Host refused needs the retry control, or a reload drops it.
-- The archive and pin state is official. The plugin only calls the official archive, restore, pin, and unpin operations; the rows inside a session's menu run in the shell itself.
-- Writes use a temporary file plus `rename`, behind a serialized chain. Writes check `Sec-Fetch-Site` / `Origin`, accepting a request with neither header as a non-browser call. Reads are unauthenticated, so keep the Host bound to a loopback address.
-- The document is capped at 200 groups, 500 workspaces per group, and 2,000 members total. Invalid documents are rejected whole, unknown fields dropped, and duplicate members removed. A body over 2 MiB gets `413`; a parse or validation failure gets `400`.
-
-## How it works
-
-```text
-sidebar.workspaces slot
-  ├─ shipped WorkspaceBrowser   priority 0 (stays registered)
-  └─ this plugin                priority -100 (renders)
-       ├─ reads official snapshots, calls official operations
-       └─ group document ←→ /api/workspace-organize
-            └─ $DSH_HOME/storages/workspace-organize-groups.json
-```
-
-The shipped entry stays registered, so its child slots survive; this plugin wins the cell at a lower priority and resolves official services lazily through `ctx.get`.
-
-## Development
+After that, run `pnpm dev` (`tsdown --watch`). A client change needs only a page reload; a Host change (`src/index.ts`, `src/host/`) needs a DSH restart.
 
 ```text
 src/index.ts              Host entry: registers the route and nothing else
@@ -125,24 +131,14 @@ pnpm check        # all of the above
 pnpm switch:dsh 0.4.0-alpha.1  # repoint the dev dependencies at the other DSH line (its Cordis and React)
 ```
 
-- `dist/` is committed and is what DSH loads; CI rebuilds it and fails on any diff.
-- Types come from the published packages, so slot-contract drift fails `pnpm typecheck` first.
-- The client artifact is a closure factory; CSS is global with a `dwo-` prefix; copy goes through the Client locale service.
+- `dist/` is committed and is what DSH loads. CI rebuilds it and fails on any diff.
+- Types come from the published packages. When a slot contract changes, `pnpm typecheck` fails first.
+- The client artifact is a closure factory. CSS is global with a `dwo-` prefix; copy goes through the Client locale service.
 - Component tests substitute `tests/stubs/primitives.tsx` for the shipped primitives, whose ESM entry does not declare its runtime imports.
-- `locale/en.json` and `locale/zh.json` are the plugin card's title and description only; every UI string lives in `src/client/i18n.ts`.
+- `locale/en.json` and `locale/zh.json` hold only the plugin card's title and description; every UI string lives in `src/client/i18n.ts`.
 - `assets/icon-180.png` is the 180px raster for the storefront listing; it is not part of the npm package (the package icon is `icon.svg`).
-- Shadowing leaves the shipped browser unmounted; a crashing entry makes the slot abdicate silently, so `CrashReporter` logs the error before it does. Slot data arrives as selector hooks (`useSessions(s => s)`), not stores.
-- A client change takes effect on reload; a host change (`src/index.ts`, `src/host/`) needs a DSH restart.
-- A release is a version bump, a commit, and a pushed `v<version>` tag; `publish.yml` checks the tag against the manifest and publishes.
-
-## Compatibility
-
-- **Support policy.** The current line is covered from its last RC (`0.3.0-rc.5`, plus later 0.3 releases); the next line is covered up to its newest build (`0.4.0-alpha.1`) — `engines.dsh` is `>=0.3.0-rc.5 <0.5.0-0`. When the next line ships a new build, retarget the compat CI job to it; once the current line has its last RC and the line after ships its alpha, raise the floor one line and drop the old line's compatibility shims. That gives `next`-channel users a full line of transition time and keeps `alpha`-channel upgraders from hitting an unverified breaking change.
-- One `dist/` runs on DSH `0.3.0-rc.5` through `0.4.0-alpha.1`. In 0.4 a workspace owns an environment (one or more directories), the workspace menu action moved from `workspace.rename` to `workspace.edit`, and Cordis service keys and listener options changed shape; none of that touches the slot hooks or the `workspaces` and `uiWorkspace` calls the plugin relies on, so the sources are shared with 0.3. CI verifies both lines with the Cordis and React versions their shells supply.
-- Copy follows the DSH language setting; switching languages needs no reload.
-- Web half only. The desktop shell and a browser behave the same.
-- Coexists with right-click plugins. Shadowing does not render the official session-row child seats, so another plugin's **hover buttons** and **row decorations** do not appear on grouped rows; **menus** do, because a session row opens the shell's shared context menu, which carries every official and third-party contribution.
-- The trailing archive and pin buttons are the plugin's own restatement of the shipped pair, shown only when the same peer access the shipped buttons check allows them.
+- Shadowing leaves the shipped browser unmounted. A crashing entry makes the slot abdicate silently, so `CrashReporter` logs the error first. Slot data arrives as selector hooks (`useSessions(s => s)`), not stores.
+- Release: bump the version, commit, and push a `v<version>` tag. `publish.yml` checks the tag against `package.json` and publishes.
 
 ## License
 
