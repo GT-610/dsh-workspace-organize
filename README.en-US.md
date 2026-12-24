@@ -137,6 +137,7 @@ pnpm switch:dsh 0.4.0-alpha.1  # repoint the dev dependencies at the other DSH l
 
 ## Compatibility
 
+- **Support policy.** The current line is covered from its last RC (`0.3.0-rc.5`, plus later 0.3 releases); the next line is covered up to its newest build (`0.4.0-alpha.1`) — `engines.dsh` is `>=0.3.0-rc.5 <0.5.0-0`. When the next line ships a new build, retarget the compat CI job to it; once the current line has its last RC and the line after ships its alpha, raise the floor one line and drop the old line's compatibility shims. That gives `next`-channel users a full line of transition time and keeps `alpha`-channel upgraders from hitting an unverified breaking change.
 - One `dist/` runs on DSH `0.3.0-rc.5` through `0.4.0-alpha.1`. In 0.4 a workspace owns an environment (one or more directories), the workspace menu action moved from `workspace.rename` to `workspace.edit`, and Cordis service keys and listener options changed shape; none of that touches the slot hooks or the `workspaces` and `uiWorkspace` calls the plugin relies on, so the sources are shared with 0.3. CI verifies both lines with the Cordis and React versions their shells supply.
 - Copy follows the DSH language setting; switching languages needs no reload.
 - Web half only. The desktop shell and a browser behave the same.
