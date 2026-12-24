@@ -6,7 +6,29 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-_Nothing yet._
+### Added
+
+- DSH `0.4.0-alpha.1` support from the same source and the same `dist/`. In
+  0.4 a workspace owns an environment (one or more directories) and its view
+  carries one, the workspace action id is `workspace.edit` instead of
+  `workspace.rename`, and Cordis service keys and listener options changed
+  shape. None of that touches the slot hooks (the `useWorkspaces` snapshot now
+  also carries environments) or the `workspaces` / `uiWorkspace` operations the
+  plugin already used, so no source change was needed. The compat CI job now
+  targets `0.4.0-alpha.1`.
+- `pnpm switch:dsh` knows the Cordis line of 0.4 (`~4.2.2-alpha.3`); React stays
+  on 19.3.
+
+### Changed
+
+- Supported DSH is `>=0.3.0-rc.5 <0.5.0-0`. The 0.2 line is dropped; the floor
+  is the latest 0.3 release. The dev pins, lockfile, and committed `dist/` are
+  built against `0.3.0-rc.5`.
+- `pnpm-workspace.yaml` lists the `0.3.0-rc.5` pins that pnpm 12's default
+  24-hour release-age gate would reject, so the frozen CI install accepts the
+  freshly published line; the compat job auto-collects the 0.4 alpha entries.
+- `types/session-status-compat.d.ts` is gone: every supported line publishes
+  `@deepseek-ai/dsh-client-ui-session-status`.
 
 ## [0.5.0] - 2026-12-15
 

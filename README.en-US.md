@@ -21,7 +21,7 @@ A DSH plugin that groups sidebar workspaces into named groups and browses them a
 
 ## Install
 
-Requires DSH `0.2.2-rc.5` or `0.3.0` (earlier releases are not supported; `0.4.0` and later are unverified); building and testing need Node.js `>= 22.19.0`.
+Requires DSH `0.3.0-rc.5` or `0.4.0-alpha.1` (earlier releases are not supported; `0.5.0` and later are unverified); building and testing need Node.js `>= 22.19.0`.
 
 Install from npm:
 
@@ -122,7 +122,7 @@ pnpm build        # tsdown → dist/
 pnpm check:bundle # the client artifact may only request the shell baseline
 pnpm check:locale # the plugin card's title and description
 pnpm check        # all of the above
-pnpm switch:dsh 0.3.0-rc.2  # repoint the dev dependencies at the other DSH line (its Cordis and React)
+pnpm switch:dsh 0.4.0-alpha.1  # repoint the dev dependencies at the other DSH line (its Cordis and React)
 ```
 
 - `dist/` is committed and is what DSH loads; CI rebuilds it and fails on any diff.
@@ -137,7 +137,7 @@ pnpm switch:dsh 0.3.0-rc.2  # repoint the dev dependencies at the other DSH line
 
 ## Compatibility
 
-- One `dist/` runs on DSH `0.2.2-rc.5` through `0.3.0`. The ends differ in the status hook package, the host route's auth default, and the React the shell supplies (18 on the 0.2 line, 19 on 0.3); the plugin absorbs all three, and CI verifies each line with that line's React.
+- One `dist/` runs on DSH `0.3.0-rc.5` through `0.4.0-alpha.1`. In 0.4 a workspace owns an environment (one or more directories), the workspace menu action moved from `workspace.rename` to `workspace.edit`, and Cordis service keys and listener options changed shape; none of that touches the slot hooks or the `workspaces` and `uiWorkspace` calls the plugin relies on, so the sources are shared with 0.3. CI verifies both lines with the Cordis and React versions their shells supply.
 - Copy follows the DSH language setting; switching languages needs no reload.
 - Web half only. The desktop shell and a browser behave the same.
 - Coexists with right-click plugins. Shadowing does not render the official session-row child seats, so another plugin's **hover buttons** and **row decorations** do not appear on grouped rows; **menus** do, because a session row opens the shell's shared context menu, which carries every official and third-party contribution.
