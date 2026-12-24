@@ -24,6 +24,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Supported DSH is `>=0.3.0-rc.5 <0.5.0-0`. The 0.2 line is dropped; the floor
   is the latest 0.3 release. The dev pins, lockfile, and committed `dist/` are
   built against `0.3.0-rc.5`.
+- The optional `@deepseek-ai/cordis` peer range is `~4.2.0 || ~4.2.2-alpha.3`.
+  The 0.4 line ships a Cordis prerelease, which `~4.2.0` does not match on its
+  own; `~4.1.0` went with the dropped 0.2 line.
 - `pnpm-workspace.yaml` lists the `0.3.0-rc.5` pins that pnpm 12's default
   24-hour release-age gate would reject, so the frozen CI install accepts the
   freshly published line; the compat job auto-collects the 0.4 alpha entries.

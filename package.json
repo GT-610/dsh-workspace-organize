@@ -74,7 +74,7 @@
     "prepublishOnly": "npm run check"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "~4.1.0 || ~4.2.0"
+    "@deepseek-ai/cordis": "~4.2.0 || ~4.2.2-alpha.3"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/cordis": {
