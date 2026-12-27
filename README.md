@@ -19,7 +19,7 @@
 
 ## 安装
 
-需要 DSH `0.3.0-rc.5` 或 `0.4.0-alpha.1`；更低版本不再支持，`0.5.0` 起未验证。构建与测试需要 Node.js `>= 22.19.0`。
+需要 DSH `0.3.0-rc.5` 或 `0.4.0-rc.1`；更低版本不再支持，`0.5.0` 起未验证。构建与测试需要 Node.js `>= 22.19.0`。
 
 从 npm 安装：
 
@@ -70,7 +70,7 @@ dsh plugin --profile <profile> add /path/to/dsh-workspace-organize
 
 ## 兼容性
 
-- **支持范围。** `engines.dsh` 为 `>=0.3.0-rc.5 <0.5.0-0`：当前线从最后一个 RC 起（现在是 `0.3.0-rc.5`，含其后的 0.3 版本），下一线支持到最新构建（现在是 `0.4.0-alpha.1`）。
+- **支持范围。** `engines.dsh` 为 `>=0.3.0-rc.5 <0.5.0-0`：当前线从最后一个 RC 起（现在是 `0.3.0-rc.5`，含其后的 0.3 版本），下一线支持到最新构建（现在是 `0.4.0-rc.1`）。
 - **滚动规则。** 下一线每次发布新构建，compat CI 就切到它。等下一线也走到最后一个 RC、再下一条线发布 alpha 时，下限上调一线，并删掉旧线的兼容垫片。`next` 通道的用户有一整条线的过渡时间，`alpha` 通道的用户升级也不会撞上未验证的破坏性改动。
 - 同一份 `dist/` 覆盖两条线。0.4 让工作区拥有环境（可挂多个目录），工作区菜单动作从 `workspace.rename` 换成 `workspace.edit`，Cordis 的服务键名与监听选项也变了写法；这些都没有触及插件依赖的槽位 hook 与 `workspaces`、`uiWorkspace` 调用，所以源码与 0.3 共用。CI 对两条线分别验证，并装上各自外壳使用的 Cordis 与 React 版本。
 - 文案跟随 DSH 语言设置，切换无需刷新。
@@ -128,7 +128,7 @@ pnpm build        # tsdown → dist/
 pnpm check:bundle # 客户端产物只能请求外壳的基线模块
 pnpm check:locale # 插件卡片的标题与描述
 pnpm check        # 以上全部
-pnpm switch:dsh 0.4.0-alpha.1  # 切换开发依赖到另一条 DSH 线（含该线的 Cordis 与 React）
+pnpm switch:dsh 0.4.0-rc.1  # 切换开发依赖到另一条 DSH 线（含该线的 Cordis 与 React）
 ```
 
 - `dist/` 提交在仓库里，DSH 安装后直接加载。CI 会重建并比对，确保与源码一致。

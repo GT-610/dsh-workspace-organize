@@ -19,7 +19,7 @@ A DSH plugin that groups sidebar workspaces into named groups and browses them a
 
 ## Install
 
-Requires DSH `0.3.0-rc.5` or `0.4.0-alpha.1`; earlier releases are not supported, and `0.5.0` and later are unverified. Building and testing need Node.js `>= 22.19.0`.
+Requires DSH `0.3.0-rc.5` or `0.4.0-rc.1`; earlier releases are not supported, and `0.5.0` and later are unverified. Building and testing need Node.js `>= 22.19.0`.
 
 Install from npm:
 
@@ -70,7 +70,7 @@ Restart DSH afterwards. `dist/` is committed, so a git install needs no build-sc
 
 ## Compatibility
 
-- **Supported range.** `engines.dsh` is `>=0.3.0-rc.5 <0.5.0-0`: the current line is covered from its last RC (now `0.3.0-rc.5`, plus later 0.3 releases), and the next line up to its newest build (now `0.4.0-alpha.1`).
+- **Supported range.** `engines.dsh` is `>=0.3.0-rc.5 <0.5.0-0`: the current line is covered from its last RC (now `0.3.0-rc.5`, plus later 0.3 releases), and the next line up to its newest build (now `0.4.0-rc.1`).
 - **Rolling forward.** Each new build of the next line becomes the compat CI target. Once that line has its last RC and the line after ships its alpha, raise the floor one line and drop the old line's compatibility shims. `next`-channel users get a full line of transition time, and `alpha`-channel upgraders never land on an unverified breaking change.
 - One `dist/` covers both lines. In 0.4 a workspace owns an environment (one or more directories), the workspace menu action moved from `workspace.rename` to `workspace.edit`, and Cordis service keys and listener options changed shape; none of that touches the slot hooks or the `workspaces` and `uiWorkspace` calls the plugin relies on, so the sources are shared with 0.3. CI verifies both lines with the Cordis and React versions their shells supply.
 - Copy follows the DSH language setting; switching languages needs no reload.
@@ -128,7 +128,7 @@ pnpm build        # tsdown → dist/
 pnpm check:bundle # the client artifact may only request the shell baseline
 pnpm check:locale # the plugin card's title and description
 pnpm check        # all of the above
-pnpm switch:dsh 0.4.0-alpha.1  # repoint the dev dependencies at the other DSH line (its Cordis and React)
+pnpm switch:dsh 0.4.0-rc.1  # repoint the dev dependencies at the other DSH line (its Cordis and React)
 ```
 
 - `dist/` is committed and is what DSH loads. CI rebuilds it and fails on any diff.

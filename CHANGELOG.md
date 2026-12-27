@@ -6,7 +6,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-_Nothing yet._
+### Changed
+
+- The compat CI target is now DSH `0.4.0-rc.1`, which ships Cordis 4.3 instead
+  of the 0.4 alpha's 4.2.2 prerelease. `pnpm switch:dsh` maps the 0.4 line to
+  `~4.3.0`, the optional `@deepseek-ai/cordis` peer range accepts it, and
+  `pnpm-workspace.yaml` excludes the `0.4.0-rc.1` pins from the release-age
+  gate. The alpha.1 → rc.1 upgrade guides touch no surface this plugin uses, so
+  the sources and committed `dist/` are unchanged; `engines.dsh` stays
+  `>=0.3.0-rc.5 <0.5.0-0`.
 
 ## [0.6.0] - 2026-12-24
 

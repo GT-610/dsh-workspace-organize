@@ -6,13 +6,13 @@
  * line before installing. Two surfaces change beyond the version numbers:
  *
  * - Cordis is versioned separately from DSH: 0.3.x ships 4.2 and 0.4.x ships
- *   Cordis 4.2.2 prereleases, and the root copy must match the one the client
+ *   Cordis 4.3, and the root copy must match the one the client
  *   packages resolve or their `declare module '@deepseek-ai/cordis'`
  *   augmentations land elsewhere.
  * - React follows the shell: both lines run React 19, so the copy installed
  *   here is the runtime the matching shell actually provides.
  *
- * Usage: `node scripts/switch-dsh-version.mjs 0.4.0-alpha.1 [--cordis '~4.2.2-alpha.3']`
+ * Usage: `node scripts/switch-dsh-version.mjs 0.4.0-rc.1 [--cordis '~4.3.0']`
  *
  * Then run `pnpm install --no-frozen-lockfile`. Restoring is up to git:
  * `git checkout package.json pnpm-lock.yaml`.
@@ -22,7 +22,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 /** Cordis range each supported DSH minor line ships, keyed `major.minor`. */
 const CORDIS_BY_MINOR = {
   '0.3': '~4.2.0',
-  '0.4': '~4.2.2-alpha.3',
+  '0.4': '~4.3.0',
 }
 
 /** React line each supported DSH minor runs, keyed `major.minor`. */
@@ -46,7 +46,7 @@ const SDK_PREFIX = '@deepseek-ai/dsh-'
 
 /**
  * Parse the `major.minor` line of a release.
- * @param version - a semver string such as `0.4.0-alpha.1`.
+ * @param version - a semver string such as `0.4.0-rc.1`.
  * @returns its `major.minor` key.
  */
 function line(version) {

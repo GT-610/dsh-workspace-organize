@@ -67,8 +67,8 @@ jobs:
 
   # The plugin promises the same source and artifact on two DSH releases. The
   # job above pins the 0.3 line the committed `dist/` is built with; this one
-  # re-targets the same sources at the 0.4 alpha, where a workspace owns an
-  # environment (one or more directories), the workspace edit action replaced
+  # re-targets the same sources at the newest 0.4 build, where a workspace owns
+  # an environment (one or more directories), the workspace edit action replaced
   # rename, and Cordis service keys and listener options took their new forms.
   compat:
     name: DSH 0.4.0 channel
@@ -89,8 +89,8 @@ jobs:
       # Rewrites every `@deepseek-ai/dsh-*` pin and installs the Cordis and
       # React copies this line's shell provides. See the script for why they
       # move with the line.
-      - name: Target DSH 0.4.0-alpha.1
-        run: node scripts/switch-dsh-version.mjs 0.4.0-alpha.1
+      - name: Target DSH 0.4.0-rc.1
+        run: node scripts/switch-dsh-version.mjs 0.4.0-rc.1
 
       # The lockfile pins the other line, so it is rewritten here rather than
       # required to match.
