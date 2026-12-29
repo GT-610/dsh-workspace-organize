@@ -64,6 +64,8 @@ function fakeServices() {
     closeSessionMenu: vi.fn(),
     sessionMenuOn: vi.fn((): SessionId | null => null),
     subscribeSessionMenu: vi.fn(() => () => undefined),
+    hasWorkspaceEditor: vi.fn(() => false),
+    editWorkspace: vi.fn(),
     pinSession: vi.fn().mockResolvedValue(undefined),
     unpinSession: vi.fn().mockResolvedValue(undefined),
   } satisfies Services
@@ -672,6 +674,22 @@ describe('GroupedBrowser menus', () => {
     // The row that owns the gesture takes the keyboard back when the card closes.
     expect(menu.getAttribute('data-menu-return-focus')).toBe('workspace:repo')
     expect(within(menu).getByText(messages.renameWorkspace)).toBeDefined()
+  })
+
+  it('uses the shipped 0.4 Edit workspace dialog when uiWorkspace provides it', async () => {
+    const services = fakeServices()
+    services.hasWorkspaceEditor = vi.fn(() => true)
+    mountBrowser(services)
+    const row = (await screen.findByText('repo')).closest('[data-row-key]') as HTMLElement
+    fireEvent.contextMenu(row, { clientX: 120, clientY: 240 })
+    const menu = await screen.findByRole('menu', { hidden: true })
+    expect(within(menu).getByText(messages.editWorkspace)).toBeDefined()
+    expect(within(menu).queryByText(messages.renameWorkspace)).toBeNull()
+    await userEvent.click(within(menu).getByText(messages.editWorkspace))
+    expect(services.editWorkspace).toHaveBeenCalledWith('repo')
+    // The shipped dialog owns the fields, saving, validation, and failure copy;
+    // the plugin must not open its own rename dialog on top of it.
+    expect(screen.queryByRole('dialog', { hidden: true })).toBeNull()
   })
 
   it('leaves a session row\'s menu to the shell instead of drawing one', async () => {
