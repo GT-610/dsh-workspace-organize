@@ -117,6 +117,7 @@ export const STYLES = `
 .dwo-drag-preview { background:var(--dsw-specific-sidebar-fill); }
 
 .dwo-slot { width:16px; height:20px; color:var(--dsw-alias-label-tertiary); flex:none; justify-content:center; align-items:center; display:inline-flex; }
+.dwo-visually-hidden { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
 .dwo-folder.active { color:var(--dsw-alias-state-business-primary); }
 .dwo-chev { color:var(--dsw-alias-label-caption); }
 .dwo-arrow { transition:transform .15s var(--ds-ease-in-out); display:inline-flex; }

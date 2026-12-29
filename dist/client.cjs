@@ -145,6 +145,10 @@ const EN_DICT = {
 	statusApproval: "Approval",
 	statusPlanReview: "Plan review",
 	statusQuestion: "Answer",
+	statusRunning: "Running",
+	statusUnread: "Unread",
+	statusFailed: "Run failed",
+	statusIdle: "Idle",
 	cancel: "Cancel",
 	ok: "OK",
 	working: "Working…",
@@ -229,6 +233,10 @@ const ZH_DICT = {
 	statusApproval: "待审批",
 	statusPlanReview: "计划待审",
 	statusQuestion: "待回答",
+	statusRunning: "运行中",
+	statusUnread: "未读",
+	statusFailed: "运行出错",
+	statusIdle: "空闲",
 	cancel: "取消",
 	ok: "确定",
 	working: "处理中…",
@@ -1009,15 +1017,34 @@ function rowStatus(statuses, id, messages, runningFallback = false, runningSubag
 	const status = statuses.get(id);
 	if (status?.pendingInteraction !== void 0) {
 		const key = PENDING_COPY[status.pendingInteraction.kind];
-		return key === void 0 ? { state: "warning" } : {
+		return key === void 0 ? {
 			state: "warning",
-			trailing: messages[key]
+			label: messages.unitPending
+		} : {
+			state: "warning",
+			trailing: messages[key],
+			label: messages[key]
 		};
 	}
-	if ((status?.running ?? runningFallback) === true) return { state: "ongoing" };
-	if (runningSubagents > 0) return { state: "ongoing" };
-	if (status?.completionUnread === true) return { state: status.completionFailed === true ? "error" : "done" };
-	return { state: "idle" };
+	if ((status?.running ?? runningFallback) === true) return {
+		state: "ongoing",
+		label: messages.statusRunning
+	};
+	if (runningSubagents > 0) return {
+		state: "ongoing",
+		label: messages.statusRunning
+	};
+	if (status?.completionUnread === true) return status.completionFailed === true ? {
+		state: "error",
+		label: messages.statusFailed
+	} : {
+		state: "done",
+		label: messages.statusUnread
+	};
+	return {
+		state: "idle",
+		label: messages.statusIdle
+	};
 }
 /**
 * Roll member Workspaces up into one group status.
@@ -1244,6 +1271,7 @@ const STYLES = `
 .dwo-drag-preview { background:var(--dsw-specific-sidebar-fill); }
 
 .dwo-slot { width:16px; height:20px; color:var(--dsw-alias-label-tertiary); flex:none; justify-content:center; align-items:center; display:inline-flex; }
+.dwo-visually-hidden { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
 .dwo-folder.active { color:var(--dsw-alias-state-business-primary); }
 .dwo-chev { color:var(--dsw-alias-label-caption); }
 .dwo-arrow { transition:transform .15s var(--ds-ease-in-out); display:inline-flex; }
@@ -1316,6 +1344,24 @@ function indent(depth) {
 	return { "--dsh-workspace-indent": `${depth * 16}px` };
 }
 /**
+* Ask the shell's workspace access endpoints for one real Workspace row.
+*
+* The slot's standard seat is a hook, so the row is wrapped in a small
+* component with a stable type rather than calling the hook inside the
+* browser's map callback. The plugin's own group operations remain outside
+* these checks: they change only its private document.
+* @param props - Workspace identity, access hook, and the row render callback.
+* @returns the row with its permission answers.
+*/
+function WorkspaceAccessGate({ workspaceId, useWorkspaceAccess, children }) {
+	return children({
+		edit: useWorkspaceAccess(workspaceId, "workspace/rename"),
+		create: useWorkspaceAccess(workspaceId, "session/create"),
+		archiveAll: useWorkspaceAccess(workspaceId, "workspace/archiveAllSessions"),
+		remove: useWorkspaceAccess(workspaceId, "workspace/delete")
+	});
+}
+/**
 * The running work a Host archive refusal reported, if that is what failed.
 *
 * The Host answers `workspace/session-active` when a Session still has a turn,
@@ -1358,7 +1404,6 @@ const DRAG_PREVIEW_PROPERTIES = [
 function GroupedBrowser(props) {
 	const { wide, expandSidebar, services, t } = props;
 	const { useWorkspaces, useSessions, useSessionStatus } = props;
-	const workspaceEditorAvailable = services.hasWorkspaceEditor();
 	const messages = messagesFrom(t);
 	const workspaceSnapshot = useWorkspaces((snapshot) => snapshot);
 	const list = useSessions((snapshot) => snapshot);
@@ -1914,7 +1959,10 @@ function GroupedBrowser(props) {
 			children: [
 				/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 					className: "dwo-slot",
-					children: !isArchived && !isBlank && status.state !== "idle" ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, { state: status.state }) : null
+					children: !isArchived && !isBlank && status.state !== "idle" && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, { state: status.state }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: "dwo-visually-hidden",
+						children: status.label
+					})] })
 				}),
 				/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 					className: "dwo-row-title",
@@ -1922,6 +1970,7 @@ function GroupedBrowser(props) {
 				}),
 				!isBlank && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 					className: "dwo-time",
+					"aria-hidden": status.trailing === void 0 ? void 0 : true,
 					children: status.trailing ?? timeLabel(row.updatedAt, now, messages)
 				}),
 				isPinned && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
@@ -1983,8 +2032,9 @@ function GroupedBrowser(props) {
 	* @param workspace - the Workspace to render.
 	* @param depth - indent level, in 16px steps.
 	* @param groupId - the group listing it, or `undefined` when it is ungrouped.
+	* @param access - the peer's workspace-access answers for this row.
 	*/
-	const workspaceRow = (workspace, depth, groupId) => {
+	const workspaceRow = (workspace, depth, groupId, access) => {
 		const ids = visibleOf(workspace.workspaceId);
 		const key = `ws:${workspace.workspaceId}`;
 		const label = workspaceLabel(workspace);
@@ -1994,30 +2044,30 @@ function GroupedBrowser(props) {
 		const others = destinationsByWorkspace.get(workspace.workspaceId) ?? [];
 		const grouped = groupedIds.has(workspace.workspaceId);
 		const spec = () => {
+			const workspaceEditorAvailable = services.hasWorkspaceEditor();
 			const archiveTargets = contentOf(workspace.workspaceId);
 			const archiveRunning = archiveTargets.filter(isRunning);
-			const items = [
-				workspaceEditorAvailable ? {
-					id: "edit",
-					label: messages.editWorkspace,
-					icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconEditOutlineRegular, {})
-				} : {
-					id: "rename",
-					label: messages.renameWorkspace,
-					icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconEditOutlineRegular, {})
-				},
-				{
-					id: "newSession",
-					label: messages.newSession,
-					icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconProjectAddOutlineRegular, {})
-				},
-				{
-					id: "archiveSessions",
-					label: messages.archiveWorkspace,
-					icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconArchiveOutlineRegular, {}),
-					disabled: archiveTargets.length === 0
-				}
-			];
+			const items = [];
+			if (access.edit) items.push(workspaceEditorAvailable ? {
+				id: "edit",
+				label: messages.editWorkspace,
+				icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconEditOutlineRegular, {})
+			} : {
+				id: "rename",
+				label: messages.renameWorkspace,
+				icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconEditOutlineRegular, {})
+			});
+			if (access.create) items.push({
+				id: "newSession",
+				label: messages.newSession,
+				icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconProjectAddOutlineRegular, {})
+			});
+			if (access.archiveAll) items.push({
+				id: "archiveSessions",
+				label: messages.archiveWorkspace,
+				icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconArchiveOutlineRegular, {}),
+				disabled: archiveTargets.length === 0
+			});
 			if (others.length > 0) items.push({
 				id: "move",
 				label: messages.moveToGroup,
@@ -2032,35 +2082,34 @@ function GroupedBrowser(props) {
 				label: messages.removeFromGroup,
 				icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconFolderOpenOutlineRegular, {})
 			});
-			items.push({
+			if (access.remove) items.push({
 				id: "delete",
 				label: messages.deleteWorkspace,
 				icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconTrashOutlineRegular, {}),
 				danger: true
 			});
-			const actions = {
-				...workspaceEditorAvailable ? { edit: () => services.editWorkspace(workspace.workspaceId) } : { rename: () => setDialog({
-					kind: "renameWorkspace",
-					workspaceId: workspace.workspaceId,
-					current: label
-				}) },
-				newSession: () => services.startSession(workspace.workspaceId),
-				archiveSessions: () => setDialog({
-					kind: "archiveWorkspace",
-					workspaceId: workspace.workspaceId,
-					targets: archiveTargets,
-					running: archiveRunning.length,
-					stopIds: archiveRunning
-				}),
-				remove: () => persist(currentGroups.map((group) => ({
-					...group,
-					workspaceIds: group.workspaceIds.filter((id) => id !== workspace.workspaceId)
-				}))),
-				delete: () => setDialog({
-					kind: "deleteWorkspace",
-					workspaceId: workspace.workspaceId
-				})
-			};
+			const actions = {};
+			if (access.edit) actions[workspaceEditorAvailable ? "edit" : "rename"] = workspaceEditorAvailable ? () => services.editWorkspace(workspace.workspaceId) : () => setDialog({
+				kind: "renameWorkspace",
+				workspaceId: workspace.workspaceId,
+				current: label
+			});
+			if (access.create) actions.newSession = () => services.startSession(workspace.workspaceId);
+			if (access.archiveAll) actions.archiveSessions = () => setDialog({
+				kind: "archiveWorkspace",
+				workspaceId: workspace.workspaceId,
+				targets: archiveTargets,
+				running: archiveRunning.length,
+				stopIds: archiveRunning
+			});
+			actions.remove = () => persist(currentGroups.map((group) => ({
+				...group,
+				workspaceIds: group.workspaceIds.filter((id) => id !== workspace.workspaceId)
+			})));
+			if (access.remove) actions.delete = () => setDialog({
+				kind: "deleteWorkspace",
+				workspaceId: workspace.workspaceId
+			});
 			for (const target of others) actions[`move:${target.id}`] = () => moveWorkspace(workspace.workspaceId, target.id);
 			return {
 				items,
@@ -2138,7 +2187,7 @@ function GroupedBrowser(props) {
 								},
 								children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconEllipsisOutlineRegular, { size: 16 })
 							})
-						}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tooltip, {
+						}), access.create && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tooltip, {
 							label: messages.newSession,
 							side: "bottom",
 							align: "end",
@@ -2303,7 +2352,11 @@ function GroupedBrowser(props) {
 				"data-drop-group": group.id,
 				style: { marginLeft: (depth + 1) * 16 },
 				children: messages.emptyGroup
-			}) : members.map((member) => workspaceRow(member, depth + 1, group.id)) })]
+			}) : members.map((member) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)(WorkspaceAccessGate, {
+				workspaceId: member.workspaceId,
+				useWorkspaceAccess: props.useWorkspaceAccess,
+				children: (access) => workspaceRow(member, depth + 1, group.id, access)
+			}, member.workspaceId)) })]
 		}, group.id);
 	};
 	/**
@@ -2769,7 +2822,11 @@ function GroupedBrowser(props) {
 								className: "dwo-sep",
 								children: messages.ungroupedWorkspaces
 							}),
-							listedUngrouped.map((workspace) => workspaceRow(workspace, 0)),
+							listedUngrouped.map((workspace) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)(WorkspaceAccessGate, {
+								workspaceId: workspace.workspaceId,
+								useWorkspaceAccess: props.useWorkspaceAccess,
+								children: (access) => workspaceRow(workspace, 0, void 0, access)
+							}, workspace.workspaceId)),
 							unownedNode(unowned),
 							listedGroups.length === 0 && listedUngrouped.length === 0 && unowned.length === 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
 								className: "dwo-empty",

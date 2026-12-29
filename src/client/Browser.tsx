@@ -34,7 +34,7 @@ import {
   type MenuItem,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { workspaceDisplayTitle } from '@deepseek-ai/dsh-api-workspace-controller/default-workspace'
-import type { SessionActivity } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import type { SessionActivity, WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import {
   useCallback,
@@ -44,6 +44,7 @@ import {
   useState,
   useSyncExternalStore,
   type CSSProperties,
+  type ReactNode,
 } from 'react'
 import type { WorkspaceGroup } from '../shared/contract.ts'
 import { SessionRowActions } from './actions.tsx'
@@ -114,6 +115,36 @@ function indent(depth: number): CSSProperties {
   return { '--dsh-workspace-indent': `${depth * 16}px` } as CSSProperties
 }
 
+/** Workspace-row verbs the current peer may exercise, as the shipped row asks. */
+interface WorkspacePermissions {
+  edit: boolean
+  create: boolean
+  archiveAll: boolean
+  remove: boolean
+}
+
+/**
+ * Ask the shell's workspace access endpoints for one real Workspace row.
+ *
+ * The slot's standard seat is a hook, so the row is wrapped in a small
+ * component with a stable type rather than calling the hook inside the
+ * browser's map callback. The plugin's own group operations remain outside
+ * these checks: they change only its private document.
+ * @param props - Workspace identity, access hook, and the row render callback.
+ * @returns the row with its permission answers.
+ */
+function WorkspaceAccessGate({ workspaceId, useWorkspaceAccess, children }: {
+  workspaceId: WorkspaceId
+  useWorkspaceAccess: OrganizeBrowserProps['useWorkspaceAccess']
+  children: (permissions: WorkspacePermissions) => ReactNode
+}) {
+  const edit = useWorkspaceAccess(workspaceId, 'workspace/rename')
+  const create = useWorkspaceAccess(workspaceId, 'session/create')
+  const archiveAll = useWorkspaceAccess(workspaceId, 'workspace/archiveAllSessions')
+  const remove = useWorkspaceAccess(workspaceId, 'workspace/delete')
+  return children({ edit, create, archiveAll, remove })
+}
+
 /**
  * The running work a Host archive refusal reported, if that is what failed.
  *
@@ -162,7 +193,6 @@ const DRAG_PREVIEW_PROPERTIES = [
 export function GroupedBrowser(props: OrganizeBrowserProps) {
   const { wide, expandSidebar, services, t } = props
   const { useWorkspaces, useSessions, useSessionStatus } = props
-  const workspaceEditorAvailable = services.hasWorkspaceEditor()
   // Built on every render: the bound `t` keeps a stable identity across a
   // language switch, so memoizing on it would keep the previous language.
   const messages = messagesFrom(t)
@@ -824,11 +854,18 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
           : contextMenu.getTriggerProps({ kind: 'session', value: target }, { onKeyDown: rowKeyDown }))}
       >
         <span className="dwo-slot">
-          {!isArchived && !isBlank && status.state !== 'idle' ? <StateDot state={status.state} /> : null}
+          {!isArchived && !isBlank && status.state !== 'idle' && (
+            <>
+              <StateDot state={status.state} />
+              <span className="dwo-visually-hidden">{status.label}</span>
+            </>
+          )}
         </span>
         <span className="dwo-row-title">{title}</span>
         {!isBlank && (
-          <span className="dwo-time">{status.trailing ?? timeLabel(row.updatedAt, now, messages)}</span>
+          <span className="dwo-time" aria-hidden={status.trailing === undefined ? undefined : true}>
+            {status.trailing ?? timeLabel(row.updatedAt, now, messages)}
+          </span>
         )}
         {isPinned && (
           // Non-interactive, like the shipped marker: the row stays the only
@@ -886,8 +923,14 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
    * @param workspace - the Workspace to render.
    * @param depth - indent level, in 16px steps.
    * @param groupId - the group listing it, or `undefined` when it is ungrouped.
+   * @param access - the peer's workspace-access answers for this row.
    */
-  const workspaceRow = (workspace: (typeof workspaces)[number], depth: number, groupId?: string) => {
+  const workspaceRow = (
+    workspace: (typeof workspaces)[number],
+    depth: number,
+    groupId: string | undefined,
+    access: WorkspacePermissions,
+  ) => {
     const ids = visibleOf(workspace.workspaceId)
     const key = `ws:${workspace.workspaceId}`
     const label = workspaceLabel(workspace)
@@ -909,20 +952,26 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
     // Workspace is in no group to be removed from.
     const grouped = groupedIds.has(workspace.workspaceId)
     const spec = (): MenuSpec => {
+      const workspaceEditorAvailable = services.hasWorkspaceEditor()
       const archiveTargets = contentOf(workspace.workspaceId)
       const archiveRunning = archiveTargets.filter(isRunning)
-      const items: MenuItem[] = [
-        workspaceEditorAvailable
+      const items: MenuItem[] = []
+      if (access.edit) {
+        items.push(workspaceEditorAvailable
           ? { id: 'edit', label: messages.editWorkspace, icon: <IconEditOutlineRegular /> }
-          : { id: 'rename', label: messages.renameWorkspace, icon: <IconEditOutlineRegular /> },
-        { id: 'newSession', label: messages.newSession, icon: <IconProjectAddOutlineRegular /> },
-        {
+          : { id: 'rename', label: messages.renameWorkspace, icon: <IconEditOutlineRegular /> })
+      }
+      if (access.create) {
+        items.push({ id: 'newSession', label: messages.newSession, icon: <IconProjectAddOutlineRegular /> })
+      }
+      if (access.archiveAll) {
+        items.push({
           id: 'archiveSessions',
           label: messages.archiveWorkspace,
           icon: <IconArchiveOutlineRegular />,
           disabled: archiveTargets.length === 0,
-        },
-      ]
+        })
+      }
       if (others.length > 0) {
         items.push({
           id: 'move',
@@ -934,28 +983,33 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
       if (grouped) {
         items.push({ id: 'remove', label: messages.removeFromGroup, icon: <IconFolderOpenOutlineRegular /> })
       }
-      items.push({ id: 'delete', label: messages.deleteWorkspace, icon: <IconTrashOutlineRegular />, danger: true })
-      const actions: Record<string, () => void> = {
-        ...(workspaceEditorAvailable
-          ? { edit: () => services.editWorkspace(workspace.workspaceId) }
-          : {
-              rename: () => setDialog({
-                kind: 'renameWorkspace', workspaceId: workspace.workspaceId, current: label,
-              }),
-            }),
-        newSession: () => services.startSession(workspace.workspaceId),
-        archiveSessions: () => setDialog({
+      if (access.remove) {
+        items.push({ id: 'delete', label: messages.deleteWorkspace, icon: <IconTrashOutlineRegular />, danger: true })
+      }
+      const actions: Record<string, () => void> = {}
+      if (access.edit) {
+        actions[workspaceEditorAvailable ? 'edit' : 'rename'] = workspaceEditorAvailable
+          ? () => services.editWorkspace(workspace.workspaceId)
+          : () => setDialog({ kind: 'renameWorkspace', workspaceId: workspace.workspaceId, current: label })
+      }
+      if (access.create) {
+        actions.newSession = () => services.startSession(workspace.workspaceId)
+      }
+      if (access.archiveAll) {
+        actions.archiveSessions = () => setDialog({
           kind: 'archiveWorkspace',
           workspaceId: workspace.workspaceId,
           targets: archiveTargets,
           running: archiveRunning.length,
           stopIds: archiveRunning,
-        }),
-        remove: () => persist(currentGroups.map(group => ({
-          ...group,
-          workspaceIds: group.workspaceIds.filter(id => id !== workspace.workspaceId),
-        }))),
-        delete: () => setDialog({ kind: 'deleteWorkspace', workspaceId: workspace.workspaceId }),
+        })
+      }
+      actions.remove = () => persist(currentGroups.map(group => ({
+        ...group,
+        workspaceIds: group.workspaceIds.filter(id => id !== workspace.workspaceId),
+      })))
+      if (access.remove) {
+        actions.delete = () => setDialog({ kind: 'deleteWorkspace', workspaceId: workspace.workspaceId })
       }
       // One entry per candidate group, addressed by the submenu row id.
       for (const target of others) {
@@ -1023,19 +1077,21 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
                 <IconEllipsisOutlineRegular size={16} />
               </button>
             </Tooltip>
-            <Tooltip label={messages.newSession} side="bottom" align="end" delayMs={500} portal>
-              <button
-                type="button"
-                className="dwo-act-btn"
-                aria-label={messages.newSession}
-                onClick={(event) => {
-                  event.stopPropagation()
-                  services.startSession(workspace.workspaceId)
-                }}
-              >
-                <IconNewChatOutlineRegular size={14} />
-              </button>
-            </Tooltip>
+            {access.create && (
+              <Tooltip label={messages.newSession} side="bottom" align="end" delayMs={500} portal>
+                <button
+                  type="button"
+                  className="dwo-act-btn"
+                  aria-label={messages.newSession}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    services.startSession(workspace.workspaceId)
+                  }}
+                >
+                  <IconNewChatOutlineRegular size={14} />
+                </button>
+              </Tooltip>
+            )}
           </span>
         </div>
         {isOpen && (
@@ -1172,7 +1228,15 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
                     {messages.emptyGroup}
                   </div>
                 )
-              : members.map(member => workspaceRow(member, depth + 1, group.id))}
+              : members.map(member => (
+                <WorkspaceAccessGate
+                  key={member.workspaceId}
+                  workspaceId={member.workspaceId}
+                  useWorkspaceAccess={props.useWorkspaceAccess}
+                >
+                  {access => workspaceRow(member, depth + 1, group.id, access)}
+                </WorkspaceAccessGate>
+              ))}
           </div>
         )}
       </div>
@@ -1627,7 +1691,15 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
                   {listedGroups.length > 0 && listedUngrouped.length > 0 && (
                     <div className="dwo-sep">{messages.ungroupedWorkspaces}</div>
                   )}
-                  {listedUngrouped.map(workspace => workspaceRow(workspace, 0))}
+                  {listedUngrouped.map(workspace => (
+                    <WorkspaceAccessGate
+                      key={workspace.workspaceId}
+                      workspaceId={workspace.workspaceId}
+                      useWorkspaceAccess={props.useWorkspaceAccess}
+                    >
+                      {access => workspaceRow(workspace, 0, undefined, access)}
+                    </WorkspaceAccessGate>
+                  ))}
                   {unownedNode(unowned)}
                   {listedGroups.length === 0 && listedUngrouped.length === 0 && unowned.length === 0 && (
                     <div className="dwo-empty">{messages.noWorkspaces}</div>

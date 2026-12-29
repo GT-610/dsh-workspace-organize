@@ -135,6 +135,10 @@ function propsFor(
       useState(0)
       return !denied.includes(action)
     },
+    useWorkspaceAccess: (_workspaceId: string, action: string): boolean => {
+      useState(0)
+      return !denied.includes(action)
+    },
     // The shared-menu hook hands back DOM bindings; this double records the
     // captured target of every row that bound one.
     useContextMenu: () => ({
@@ -295,6 +299,7 @@ describe('GroupedBrowser rows', () => {
     await screen.findByText('named')
     const row = document.querySelector('[data-row-key="session:named"]')
     expect(row?.querySelector('[data-state-dot="error"]')).not.toBeNull()
+    expect(row?.querySelector('.dwo-visually-hidden')?.textContent).toBe(messages.statusFailed)
   })
 })
 
@@ -424,6 +429,25 @@ describe('GroupedBrowser session actions', () => {
     expect(buttonOf('named', messages.archiveSession)).toBeNull()
     // The menu is still offered: its rows gate themselves.
     expect(triggerOf('named')).not.toBeNull()
+  })
+
+  it('hides workspace verbs the peer may not run', async () => {
+    const services = fakeServices()
+    services.hasWorkspaceEditor = vi.fn(() => true)
+    mountBrowser(services, [], [
+      'workspace/rename', 'workspace/archiveAllSessions', 'workspace/delete',
+      'session/create',
+    ])
+    await screen.findByText('repo')
+    const row = document.querySelector('[data-row-key="workspace:repo"]') as Element
+    await userEvent.click(rowButtons(row)[0] as HTMLElement)
+    const menu = await screen.findByRole('menu', { hidden: true })
+    expect(within(menu).queryByText(messages.editWorkspace)).toBeNull()
+    expect(within(menu).queryByText(messages.archiveWorkspace)).toBeNull()
+    expect(within(menu).queryByText(messages.deleteWorkspace)).toBeNull()
+    expect(within(menu).queryByText(messages.newSession)).toBeNull()
+    // Grouping is the plugin's own document and remains available.
+    expect(within(menu).getByText(messages.removeFromGroup)).toBeDefined()
   })
 })
 

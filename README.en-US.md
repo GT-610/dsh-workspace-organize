@@ -81,6 +81,7 @@ Restart DSH afterwards. `dist/` is committed, so a git install needs no build-sc
 - Coexists with right-click plugins. Shadowing does not render the official session-row child slots, so **hover buttons** and **row decorations** from other plugins do not appear on grouped rows. **Menus** do: a session row opens the shell's shared context menu, which carries official and third-party items. The 0.4 `sidebar.workspaces.header.action` is another absent child slot, so it does not appear in the grouped view.
 - Because the plugin owns the whole `sidebar.workspaces` surface, the shipped **Group by** modes (WorkSpace, Workspace Tree, In one list), Last updated/Manual ordering, and Session drag ordering are not inherited. These existed in 0.2.2 already; they are not new in 0.3/0.4, and this plugin still offers only its own grouped tree.
 - The trailing archive and pin buttons are the plugin's own restatement of the shipped pair, shown only when the same peer access the shipped buttons check allows. The shipped pair belongs to the child slots that are not rendered.
+- Workspace-menu edit/rename, New Session, archive-all, and delete appear only under the same workspace/session access the shipped UI checks.
 
 ## How it works
 

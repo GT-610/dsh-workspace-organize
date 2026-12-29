@@ -463,11 +463,15 @@ describe('rowStatus', () => {
       unread: { completionUnread: true },
       quiet: {},
     })
-    expect(rowStatus(snapshot, id('waiting'), messages)).toEqual({ state: 'warning', trailing: messages.statusQuestion })
-    expect(rowStatus(snapshot, id('running'), messages)).toEqual({ state: 'ongoing' })
-    expect(rowStatus(snapshot, id('unread'), messages)).toEqual({ state: 'done' })
-    expect(rowStatus(snapshot, id('quiet'), messages)).toEqual({ state: 'idle' })
-    expect(rowStatus(snapshot, id('absent'), messages)).toEqual({ state: 'idle' })
+    expect(rowStatus(snapshot, id('waiting'), messages)).toEqual({
+      state: 'warning', trailing: messages.statusQuestion, label: messages.statusQuestion,
+    })
+    expect(rowStatus(snapshot, id('running'), messages)).toEqual({
+      state: 'ongoing', label: messages.statusRunning,
+    })
+    expect(rowStatus(snapshot, id('unread'), messages)).toEqual({ state: 'done', label: messages.statusUnread })
+    expect(rowStatus(snapshot, id('quiet'), messages)).toEqual({ state: 'idle', label: messages.statusIdle })
+    expect(rowStatus(snapshot, id('absent'), messages)).toEqual({ state: 'idle', label: messages.statusIdle })
   })
 
   it('renders an unread failed completion as an error instead of a done reminder', () => {
@@ -475,21 +479,22 @@ describe('rowStatus', () => {
       failed: { completionUnread: true, completionFailed: true },
       done: { completionUnread: true },
     })
-    expect(rowStatus(snapshot, id('failed'), messages)).toEqual({ state: 'error' })
-    expect(rowStatus(snapshot, id('done'), messages)).toEqual({ state: 'done' })
+    expect(rowStatus(snapshot, id('failed'), messages)).toEqual({ state: 'error', label: messages.statusFailed })
+    expect(rowStatus(snapshot, id('done'), messages)).toEqual({ state: 'done', label: messages.statusUnread })
   })
 
   it('falls back to the summary running flag while the unified status has no entry', () => {
     // The unified status is authoritative once it has an entry, so a Session the
     // Host says is idle stays idle even while its summary still says running.
-    expect(rowStatus(new Map(), id('summary-running'), messages, true)).toEqual({ state: 'ongoing' })
+    expect(rowStatus(new Map(), id('summary-running'), messages, true))
+      .toEqual({ state: 'ongoing', label: messages.statusRunning })
     expect(rowStatus(statuses({ quiet: { running: false } }), id('quiet'), messages, true))
-      .toEqual({ state: 'idle' })
+      .toEqual({ state: 'idle', label: messages.statusIdle })
   })
 
   it('keeps the warning dot and leaves the timestamp for a kind it cannot label', () => {
     const snapshot = statuses({ odd: { pendingInteraction: { kind: 'invented' } as SessionStatus['pendingInteraction'] } })
-    expect(rowStatus(snapshot, id('odd'), messages)).toEqual({ state: 'warning' })
+    expect(rowStatus(snapshot, id('odd'), messages)).toEqual({ state: 'warning', label: messages.unitPending })
   })
 })
 

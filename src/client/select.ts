@@ -48,6 +48,8 @@ interface RowStatus {
   state: RowState
   /** Short status text for the trailing cell; absent when the timestamp stands. */
   trailing?: string
+  /** Accessible status name; the dot itself is presentational. */
+  label: string
 }
 
 /**
@@ -374,14 +376,20 @@ export function rowStatus(
   const status = statuses.get(id)
   if (status?.pendingInteraction !== undefined) {
     const key = PENDING_COPY[status.pendingInteraction.kind]
-    return key === undefined ? { state: 'warning' } : { state: 'warning', trailing: messages[key] }
+    return key === undefined
+      ? { state: 'warning', label: messages.unitPending }
+      : { state: 'warning', trailing: messages[key], label: messages[key] }
   }
-  if ((status?.running ?? runningFallback) === true) return { state: 'ongoing' }
-  if (runningSubagents > 0) return { state: 'ongoing' }
+  if ((status?.running ?? runningFallback) === true) {
+    return { state: 'ongoing', label: messages.statusRunning }
+  }
+  if (runningSubagents > 0) return { state: 'ongoing', label: messages.statusRunning }
   if (status?.completionUnread === true) {
-    return { state: status.completionFailed === true ? 'error' : 'done' }
+    return status.completionFailed === true
+      ? { state: 'error', label: messages.statusFailed }
+      : { state: 'done', label: messages.statusUnread }
   }
-  return { state: 'idle' }
+  return { state: 'idle', label: messages.statusIdle }
 }
 
 /** How much of a group is moving, and how much is waiting on the operator. */
