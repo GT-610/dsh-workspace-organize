@@ -6,6 +6,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- The workspace row menu now archives every live Session of that workspace,
+  with the same stop-and-archive confirmation the group action uses.
+
 ### Fixed
 
 - Hide DSH 0.3 side-origin Sessions just like subagent Sessions, so they no

@@ -29,6 +29,16 @@ export type Dialog =
     stopIds: readonly SessionId[]
   }
   | {
+    kind: 'archiveWorkspace'
+    workspaceId: WorkspaceId
+    /** Sessions the confirmation counted, frozen at open time. */
+    targets: readonly SessionId[]
+    /** How many of them were running when the dialog opened. */
+    running: number
+    /** Targets whose running work the operator agreed to stop. */
+    stopIds: readonly SessionId[]
+  }
+  | {
     kind: 'deleteGroupWorkspaces'
     groupId: string
     /** Workspace ids the confirmation counted, frozen at open time. */
@@ -65,6 +75,7 @@ export function dialogKey(current: Dialog): string {
     case 'renameWorkspace': return `rename-workspace:${current.workspaceId}`
     case 'renameSession': return `rename-session:${current.sessionId}`
     case 'archiveGroup': return `archive-group:${current.groupId}`
+    case 'archiveWorkspace': return `archive-workspace:${current.workspaceId}`
     case 'deleteGroupWorkspaces': return `delete-workspaces:${current.groupId}`
     case 'deleteWorkspace': return `delete-workspace:${current.workspaceId}`
     case 'archiveSession': return `archive-session:${current.sessionId}`
@@ -181,6 +192,7 @@ function dialogTitle(dialog: Dialog, messages: Messages): string {
     case 'renameWorkspace': return messages.renameWorkspace
     case 'renameSession': return messages.renameSession
     case 'archiveGroup': return messages.archiveGroup
+    case 'archiveWorkspace': return messages.archiveWorkspace
     case 'deleteGroupWorkspaces': return messages.deleteGroupWorkspaces
     case 'deleteWorkspace': return messages.deleteWorkspace
     case 'archiveSession': return messages.archiveConfirmTitle
@@ -192,6 +204,10 @@ function dialogBody(dialog: Dialog, messages: Messages): string | undefined {
   switch (dialog.kind) {
     case 'archiveGroup': {
       const body = messages.archiveGroupBody(dialog.targets.length)
+      return dialog.running > 0 ? `${body} ${messages.archiveGroupRunning(dialog.running)}` : body
+    }
+    case 'archiveWorkspace': {
+      const body = messages.archiveWorkspaceBody(dialog.targets.length)
       return dialog.running > 0 ? `${body} ${messages.archiveGroupRunning(dialog.running)}` : body
     }
     case 'deleteGroupWorkspaces': return messages.deleteGroupWorkspacesBody(dialog.workspaceIds.length)

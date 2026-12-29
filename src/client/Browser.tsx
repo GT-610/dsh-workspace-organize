@@ -908,9 +908,17 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
     // Workspace is in no group to be removed from.
     const grouped = groupedIds.has(workspace.workspaceId)
     const spec = (): MenuSpec => {
+      const archiveTargets = contentOf(workspace.workspaceId)
+      const archiveRunning = archiveTargets.filter(isRunning)
       const items: MenuItem[] = [
         { id: 'rename', label: messages.renameWorkspace, icon: <IconEditOutlineRegular /> },
         { id: 'newSession', label: messages.newSession, icon: <IconProjectAddOutlineRegular /> },
+        {
+          id: 'archiveSessions',
+          label: messages.archiveWorkspace,
+          icon: <IconArchiveOutlineRegular />,
+          disabled: archiveTargets.length === 0,
+        },
       ]
       if (others.length > 0) {
         items.push({
@@ -927,6 +935,13 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
       const actions: Record<string, () => void> = {
         rename: () => setDialog({ kind: 'renameWorkspace', workspaceId: workspace.workspaceId, current: label }),
         newSession: () => services.startSession(workspace.workspaceId),
+        archiveSessions: () => setDialog({
+          kind: 'archiveWorkspace',
+          workspaceId: workspace.workspaceId,
+          targets: archiveTargets,
+          running: archiveRunning.length,
+          stopIds: archiveRunning,
+        }),
         remove: () => persist(currentGroups.map(group => ({
           ...group,
           workspaceIds: group.workspaceIds.filter(id => id !== workspace.workspaceId),
@@ -1219,7 +1234,7 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
    * @param targets - the sessions the confirmation counted.
    * @param stopIds - the targets whose running work the operator agreed to stop.
    */
-  const confirmArchiveGroup = async (
+  const confirmArchiveTargets = async (
     targets: readonly SessionId[],
     stopIds: readonly SessionId[],
   ): Promise<void> => {
@@ -1300,7 +1315,10 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
         return
       }
       case 'archiveGroup':
-        await confirmArchiveGroup(current.targets, current.stopIds)
+        await confirmArchiveTargets(current.targets, current.stopIds)
+        return
+      case 'archiveWorkspace':
+        await confirmArchiveTargets(current.targets, current.stopIds)
         return
       case 'deleteGroupWorkspaces':
         await confirmDeleteGroupWorkspaces(current.groupId, current.workspaceIds)
@@ -1662,4 +1680,3 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
   )
 
 }
-
