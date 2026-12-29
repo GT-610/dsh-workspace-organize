@@ -79,6 +79,16 @@ interface WorkspaceEditorFace {
   editProject?: (workspaceId: WorkspaceId) => void
 }
 
+/** One access answer from the shell's shared access service. */
+interface RemoteAccessView {
+  getSnapshot: () => boolean
+}
+
+/** Structural face of the shell's remoteAccess service used by group actions. */
+interface RemoteAccessFace {
+  source: (kind: 'workspace' | 'session', id: string, action: string) => RemoteAccessView
+}
+
 /**
  * Resolve the official operations once, lazily at call time.
  *
@@ -127,6 +137,15 @@ function createServices(ctx: Context): Services {
   const workspaceEditor = (): WorkspaceEditorFace | undefined => {
     const service = ctx.get('uiWorkspace') as (WorkspaceEditorFace | undefined)
     return typeof service?.editProject === 'function' ? service : undefined
+  }
+  /**
+   * Read one resource access answer from the same service the shipped rows and
+   * context-menu providers use. A missing service fails closed.
+   */
+  const canAccess = (kind: 'workspace' | 'session', id: string, action: string): boolean => {
+    const access = ctx.get('remoteAccess') as RemoteAccessFace | undefined
+    if (typeof access?.source !== 'function') return false
+    return access.source(kind, id, action).getSnapshot() === true
   }
   /**
    * Pin or unpin one Session.
@@ -185,6 +204,8 @@ function createServices(ctx: Context): Services {
       if (!result.ok) throw new Error(result.error.message)
     },
     deleteWorkspace: (workspaceId: WorkspaceId) => workspaces().delete(workspaceId),
+    canAccessWorkspace: (workspaceId, action) => canAccess('workspace', workspaceId, action),
+    canAccessSession: (sessionId, action) => canAccess('session', sessionId, action),
     createWorkspace: (input: { path: string }) => workspaces().create(input),
     pickDirectory: () => {
       // The official picker is the only picker: a deployment that cannot show

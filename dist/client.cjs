@@ -164,6 +164,8 @@ const EN_DICT = {
 	archiveConfirmTitle: "Stop running work and archive?",
 	archiveConfirmBody: "“{title}” still has running work. Archiving stops that work first; stopped work does not resume on its own.",
 	archiveConfirmAction: "Stop and archive",
+	archiveRefusedBody: "{count} session(s) were not archived because they still have active work. Stop that work and archive them?",
+	deleteGroupFailed: "{count} workspace(s) could not be deleted. The group kept them; try again.",
 	activityLabel: "Work that will be stopped",
 	activityTurn: "The turn in progress",
 	activitySubagent: "{count} running subagent(s)",
@@ -252,6 +254,8 @@ const ZH_DICT = {
 	archiveConfirmTitle: "停止运行中的工作并归档？",
 	archiveConfirmBody: "“{title}”仍有正在进行的工作。归档会先停止这些工作;被停止的工作不会自动继续。",
 	archiveConfirmAction: "停止并归档",
+	archiveRefusedBody: "{count} 个会话因仍有进行中的工作而未归档。停止这些工作并归档？",
+	deleteGroupFailed: "{count} 个工作区未能删除。已保留在分组中，请重试。",
 	activityLabel: "将被停止的工作",
 	activityTurn: "进行中的回合",
 	activitySubagent: "{count} 个子智能体运行中",
@@ -400,6 +404,7 @@ function dialogKey(current) {
 		case "deleteGroupWorkspaces": return `delete-workspaces:${current.groupId}`;
 		case "deleteWorkspace": return `delete-workspace:${current.workspaceId}`;
 		case "archiveSession": return `archive-session:${current.sessionId}`;
+		case "archiveRefused": return `archive-refused:${current.items.map((item) => item.sessionId).join(",")}`;
 		default: return "create-group";
 	}
 }
@@ -443,6 +448,14 @@ function DialogHost({ dialog, busy, messages, close, submit }) {
 				className: "dwo-activity",
 				"aria-label": messages.activityLabel,
 				children: dialog.activity.map((activity, index) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)("li", { children: activityLine(activity, messages) }, `${activity.kind}-${String(index)}`))
+			}),
+			dialog.kind === "archiveRefused" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("ul", {
+				className: "dwo-activity",
+				"aria-label": messages.activityLabel,
+				children: dialog.items.map((item) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("strong", { children: item.title || messages.untitled }), item.activity.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("ul", {
+					className: "dwo-activity",
+					children: item.activity.map((activity, index) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)("li", { children: activityLine(activity, messages) }, `${activity.kind}-${String(index)}`))
+				})] }, item.sessionId))
 			}),
 			needsName && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Input, {
 				value: name,
@@ -501,6 +514,7 @@ function dialogTitle(dialog, messages) {
 		case "deleteGroupWorkspaces": return messages.deleteGroupWorkspaces;
 		case "deleteWorkspace": return messages.deleteWorkspace;
 		case "archiveSession": return messages.archiveConfirmTitle;
+		case "archiveRefused": return messages.archiveConfirmTitle;
 	}
 }
 /** One dialog's supporting sentence. */
@@ -517,12 +531,13 @@ function dialogBody(dialog, messages) {
 		case "deleteGroupWorkspaces": return messages.deleteGroupWorkspacesBody(dialog.workspaceIds.length);
 		case "deleteWorkspace": return messages.deleteWorkspaceBody;
 		case "archiveSession": return messages.archiveConfirmBody(dialog.title);
+		case "archiveRefused": return messages.archiveRefusedBody(dialog.items.length);
 		default: return;
 	}
 }
 /** One dialog's primary-button label. */
 function dialogConfirmLabel(dialog, messages) {
-	return dialog.kind === "archiveSession" ? messages.archiveConfirmAction : messages.ok;
+	return dialog.kind === "archiveSession" || dialog.kind === "archiveRefused" ? messages.archiveConfirmAction : messages.ok;
 }
 /** One dialog's field label, doubling as its placeholder. */
 function dialogFieldLabel(dialog, messages) {
@@ -806,6 +821,26 @@ function saveArchivedFilter(next) {
 */
 function mainSessionId(list) {
 	return Object.values(list.byId).find((session) => (session.retainedBy.mainView ?? 0) > 0)?.id;
+}
+/**
+* Resolve the visible row that represents the Session retained by the main
+* view. A subagent or side Session has no row of its own; walk its lineage to
+* the nearest ordinary ancestor, stopping safely on a missing parent or a
+* cycle when there is no visible row to select.
+* @param list - sessions list snapshot.
+* @returns the row to mark selected, or `undefined` when none represents it.
+*/
+function currentRowSessionId(list) {
+	let session = Object.values(list.byId).find((row) => (row.retainedBy.mainView ?? 0) > 0);
+	const seen = /* @__PURE__ */ new Set();
+	while (session !== void 0 && (session.origin === "subagent" || session.origin === "side")) {
+		if (seen.has(session.id) || session.parentId === void 0) return void 0;
+		seen.add(session.id);
+		const parent = list.byId[session.parentId];
+		if (parent === void 0) return void 0;
+		session = parent;
+	}
+	return session?.id;
 }
 /**
 * Whether one session renders as a row at all.
@@ -1560,7 +1595,8 @@ function GroupedBrowser(props) {
 		})));
 	}, [currentGroups, persist]);
 	const main = (0, react.useMemo)(() => mainSessionId(list), [list]);
-	const currentSessionId = panelActive ? void 0 : main;
+	const rowSessionId = (0, react.useMemo)(() => currentRowSessionId(list), [list]);
+	const currentSessionId = panelActive ? void 0 : rowSessionId;
 	const activeWorkspaceId = (0, react.useMemo)(() => {
 		if (currentSessionId === void 0) return void 0;
 		return workspaces.find((workspace) => workspace.sessionIds.includes(currentSessionId))?.workspaceId;
@@ -2240,58 +2276,62 @@ function GroupedBrowser(props) {
 			...running > 0 ? [`${running} ${messages.unitRunning}`] : [],
 			...pending > 0 ? [`${pending} ${messages.unitPending}`] : []
 		].join(" · ");
-		const spec = () => ({
-			items: [
-				{
-					id: "rename",
-					label: messages.renameGroup,
-					icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconEditOutlineRegular, {})
-				},
-				{
-					id: "archive",
-					label: messages.archiveGroup,
-					icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconArchiveOutlineRegular, {})
-				},
-				{
-					id: "newGroup",
-					label: messages.newGroup,
-					icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconProjectAddOutlineRegular, {})
-				},
-				{
-					id: "deleteWorkspaces",
-					label: messages.deleteGroupWorkspaces,
-					icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconTrashOutlineRegular, {}),
-					danger: true
-				},
-				{
-					id: "ungroup",
-					label: messages.ungroup,
-					icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconFolderOpenOutlineRegular, {}),
-					danger: true
-				}
-			],
-			actions: {
+		const spec = () => {
+			const canArchive = content.every((sessionId) => services.canAccessSession(sessionId, "workspace/archiveSession"));
+			const canDelete = allMembers.every((member) => services.canAccessWorkspace(member.workspaceId, "workspace/delete"));
+			const items = [{
+				id: "rename",
+				label: messages.renameGroup,
+				icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconEditOutlineRegular, {})
+			}];
+			if (canArchive) items.push({
+				id: "archive",
+				label: messages.archiveGroup,
+				icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconArchiveOutlineRegular, {})
+			});
+			items.push({
+				id: "newGroup",
+				label: messages.newGroup,
+				icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconProjectAddOutlineRegular, {})
+			});
+			if (canDelete) items.push({
+				id: "deleteWorkspaces",
+				label: messages.deleteGroupWorkspaces,
+				icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconTrashOutlineRegular, {}),
+				danger: true
+			});
+			items.push({
+				id: "ungroup",
+				label: messages.ungroup,
+				icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconFolderOpenOutlineRegular, {}),
+				danger: true
+			});
+			const actions = {
 				rename: () => setDialog({
 					kind: "renameGroup",
 					groupId: group.id,
 					current: group.name
 				}),
-				archive: () => setDialog({
-					kind: "archiveGroup",
-					groupId: group.id,
-					targets: content,
-					running: stopIds.length,
-					stopIds
-				}),
 				newGroup: () => setDialog({ kind: "createGroup" }),
-				deleteWorkspaces: () => setDialog({
-					kind: "deleteGroupWorkspaces",
-					groupId: group.id,
-					workspaceIds: allMembers.map((member) => member.workspaceId)
-				}),
 				ungroup: () => persist(currentGroups.filter((current) => current.id !== group.id))
-			}
-		});
+			};
+			if (canArchive) actions.archive = () => setDialog({
+				kind: "archiveGroup",
+				groupId: group.id,
+				targets: content,
+				running: stopIds.length,
+				stopIds
+			});
+			if (canDelete) actions.deleteWorkspaces = () => setDialog({
+				kind: "deleteGroupWorkspaces",
+				groupId: group.id,
+				workspaceIds: allMembers.map((member) => member.workspaceId)
+			});
+			return {
+				items,
+				actions
+			};
+		};
 		return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 			className: "dwo-group-node",
 			children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
@@ -2438,17 +2478,46 @@ function GroupedBrowser(props) {
 	*/
 	const confirmArchiveTargets = async (targets, stopIds) => {
 		const allowedToStop = new Set(stopIds);
+		const refused = [];
 		setBusy(true);
 		try {
 			for (const sessionId of targets) try {
 				await services.archiveSession(sessionId);
 			} catch (error) {
-				if (activeSessionRefusal(error) === void 0 || !allowedToStop.has(sessionId)) {
+				const activity = activeSessionRefusal(error);
+				if (activity === void 0) {
 					console.warn("workspace-organize: archive refused", sessionId, error);
+					continue;
+				}
+				if (!allowedToStop.has(sessionId)) {
+					const row = list.byId[sessionId];
+					refused.push({
+						sessionId,
+						title: row?.title || row?.displayTitle || "",
+						activity
+					});
 					continue;
 				}
 				await services.archiveSession(sessionId, { stopActivity: true }).catch((retry) => console.warn("workspace-organize: archive refused", sessionId, retry));
 			}
+		} finally {
+			setBusy(false);
+			setDialog(refused.length === 0 ? void 0 : {
+				kind: "archiveRefused",
+				items: refused
+			});
+		}
+	};
+	/**
+	* Apply the operator's second confirmation for Sessions the Host refused to
+	* archive while active work was still running. Every listed Session was
+	* shown with its reported activity before this point.
+	* @param items - the refused Sessions and the work that will be stopped.
+	*/
+	const confirmArchiveRefused = async (items) => {
+		setBusy(true);
+		try {
+			for (const { sessionId } of items) await services.archiveSession(sessionId, { stopActivity: true }).catch((error) => console.warn("workspace-organize: archive refused", sessionId, error));
 		} finally {
 			setBusy(false);
 			setDialog(void 0);
@@ -2460,14 +2529,32 @@ function GroupedBrowser(props) {
 	* @param workspaceIds - Workspace ids frozen at open time.
 	*/
 	const confirmDeleteGroupWorkspaces = async (groupId, workspaceIds) => {
+		const failed = [];
 		setBusy(true);
 		try {
-			for (const workspaceId of workspaceIds) await services.deleteWorkspace(asWorkspaceId(workspaceId)).catch((error) => console.warn("workspace-organize: delete failed", workspaceId, error));
-			persist(currentGroups.filter((candidate) => candidate.id !== groupId));
+			for (const workspaceId of workspaceIds) try {
+				await services.deleteWorkspace(asWorkspaceId(workspaceId));
+			} catch (error) {
+				failed.push(workspaceId);
+				console.warn("workspace-organize: delete failed", workspaceId, error);
+			}
 		} finally {
 			setBusy(false);
-			setDialog(void 0);
 		}
+		if (failed.length === 0) {
+			persist(currentGroups.filter((candidate) => candidate.id !== groupId));
+			setDialog(void 0);
+			return;
+		}
+		persist(currentGroups.map((group) => group.id === groupId ? {
+			...group,
+			workspaceIds: group.workspaceIds.filter((id) => failed.includes(id))
+		} : group));
+		setDialog((current) => current !== void 0 && current.kind === "deleteGroupWorkspaces" && current.groupId === groupId ? {
+			...current,
+			workspaceIds: failed
+		} : current);
+		throw new Error(messages.deleteGroupFailed(failed.length));
 	};
 	/** Apply the dialog the operator confirmed. */
 	async function submitDialog(current, name) {
@@ -2514,8 +2601,11 @@ function GroupedBrowser(props) {
 				await services.archiveSession(current.sessionId, { stopActivity: true });
 				setDialog(void 0);
 				return;
+			case "archiveRefused":
+				await confirmArchiveRefused(current.items);
+				return;
 			case "deleteWorkspace":
-				await services.deleteWorkspace(current.workspaceId).catch((error) => console.warn("workspace-organize: delete failed", error));
+				await services.deleteWorkspace(current.workspaceId);
 				setDialog(void 0);
 				return;
 		}
@@ -2958,6 +3048,15 @@ function createServices(ctx) {
 		return typeof service?.editProject === "function" ? service : void 0;
 	};
 	/**
+	* Read one resource access answer from the same service the shipped rows and
+	* context-menu providers use. A missing service fails closed.
+	*/
+	const canAccess = (kind, id, action) => {
+		const access = ctx.get("remoteAccess");
+		if (typeof access?.source !== "function") return false;
+		return access.source(kind, id, action).getSnapshot() === true;
+	};
+	/**
 	* Pin or unpin one Session.
 	* @param pinned - whether to pin or unpin.
 	* @param sessionId - the Session to move in or out of the pin set.
@@ -3006,6 +3105,8 @@ function createServices(ctx) {
 			if (!result.ok) throw new Error(result.error.message);
 		},
 		deleteWorkspace: (workspaceId) => workspaces().delete(workspaceId),
+		canAccessWorkspace: (workspaceId, action) => canAccess("workspace", workspaceId, action),
+		canAccessSession: (sessionId, action) => canAccess("session", sessionId, action),
 		createWorkspace: (input) => workspaces().create(input),
 		pickDirectory: () => {
 			const ui = ctx.get("uiWorkspace");

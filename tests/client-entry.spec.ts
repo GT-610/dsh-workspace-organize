@@ -132,6 +132,19 @@ describe('client entry', () => {
     expect(warnings.join('\n')).toContain('uiWorkspace is unavailable; editWorkspace is a no-op')
   })
 
+  it('reads per-resource access from the shared remoteAccess service and fails closed', () => {
+    const source = vi.fn(() => ({ getSnapshot: () => true }))
+    const services = servicesOf(mountClient({ remoteAccess: { source } }).captured)
+    expect(services.canAccessWorkspace('w1' as never, 'workspace/delete')).toBe(true)
+    expect(source).toHaveBeenCalledWith('workspace', 'w1', 'workspace/delete')
+    expect(services.canAccessSession('s1' as never, 'workspace/archiveSession')).toBe(true)
+    expect(source).toHaveBeenCalledWith('session', 's1', 'workspace/archiveSession')
+
+    const denied = servicesOf(mountClient().captured)
+    expect(denied.canAccessWorkspace('w1' as never, 'workspace/delete')).toBe(false)
+    expect(denied.canAccessSession('s1' as never, 'workspace/archiveSession')).toBe(false)
+  })
+
   it('applies a Session rename through the binding the controller lends', async () => {
     const rename = vi.fn().mockResolvedValue(undefined)
     const using = vi.fn(async (

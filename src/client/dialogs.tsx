@@ -12,6 +12,13 @@ import { Button, Input, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 import { MAX_GROUP_NAME_LENGTH } from '../shared/contract.ts'
 import type { Messages } from './i18n.ts'
 
+/** One Session the Host refused to archive until its running work is stopped. */
+export interface ArchiveRefusedSession {
+  sessionId: SessionId
+  title: string
+  activity: readonly SessionActivity[]
+}
+
 /** Which dialog is on screen, and the facts it needs. */
 export type Dialog =
   | { kind: 'createGroup' }
@@ -46,6 +53,7 @@ export type Dialog =
   }
   | { kind: 'deleteWorkspace'; workspaceId: WorkspaceId }
   | { kind: 'archiveSession'; sessionId: SessionId; title: string; activity: readonly SessionActivity[] }
+  | { kind: 'archiveRefused'; items: readonly ArchiveRefusedSession[] }
 
 
 /**
@@ -79,6 +87,7 @@ export function dialogKey(current: Dialog): string {
     case 'deleteGroupWorkspaces': return `delete-workspaces:${current.groupId}`
     case 'deleteWorkspace': return `delete-workspace:${current.workspaceId}`
     case 'archiveSession': return `archive-session:${current.sessionId}`
+    case 'archiveRefused': return `archive-refused:${current.items.map(item => item.sessionId).join(',')}`
     default: return 'create-group'
   }
 }
@@ -127,6 +136,22 @@ export function DialogHost({ dialog, busy, messages, close, submit }: {
         <ul className="dwo-activity" aria-label={messages.activityLabel}>
           {dialog.activity.map((activity, index) => (
             <li key={`${activity.kind}-${String(index)}`}>{activityLine(activity, messages)}</li>
+          ))}
+        </ul>
+      )}
+      {dialog.kind === 'archiveRefused' && (
+        <ul className="dwo-activity" aria-label={messages.activityLabel}>
+          {dialog.items.map(item => (
+            <li key={item.sessionId}>
+              <strong>{item.title || messages.untitled}</strong>
+              {item.activity.length > 0 && (
+                <ul className="dwo-activity">
+                  {item.activity.map((activity, index) => (
+                    <li key={`${activity.kind}-${String(index)}`}>{activityLine(activity, messages)}</li>
+                  ))}
+                </ul>
+              )}
+            </li>
           ))}
         </ul>
       )}
@@ -196,6 +221,7 @@ function dialogTitle(dialog: Dialog, messages: Messages): string {
     case 'deleteGroupWorkspaces': return messages.deleteGroupWorkspaces
     case 'deleteWorkspace': return messages.deleteWorkspace
     case 'archiveSession': return messages.archiveConfirmTitle
+    case 'archiveRefused': return messages.archiveConfirmTitle
   }
 }
 
@@ -213,13 +239,16 @@ function dialogBody(dialog: Dialog, messages: Messages): string | undefined {
     case 'deleteGroupWorkspaces': return messages.deleteGroupWorkspacesBody(dialog.workspaceIds.length)
     case 'deleteWorkspace': return messages.deleteWorkspaceBody
     case 'archiveSession': return messages.archiveConfirmBody(dialog.title)
+    case 'archiveRefused': return messages.archiveRefusedBody(dialog.items.length)
     default: return undefined
   }
 }
 
 /** One dialog's primary-button label. */
 function dialogConfirmLabel(dialog: Dialog, messages: Messages): string {
-  return dialog.kind === 'archiveSession' ? messages.archiveConfirmAction : messages.ok
+  return dialog.kind === 'archiveSession' || dialog.kind === 'archiveRefused'
+    ? messages.archiveConfirmAction
+    : messages.ok
 }
 
 /** One dialog's field label, doubling as its placeholder. */

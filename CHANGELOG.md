@@ -29,6 +29,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Session menu, and an opening Session menu closes the grouped browser's menu.
   Right-clicking a Workspace after a Session, or the reverse, no longer leaves
   two popups stacked on screen.
+- When the main view retains a side or subagent Session, the grouped tree now
+  selects its nearest visible ordinary ancestor row instead of marking no row
+  selected. Missing parents and lineage cycles resolve to no selected row.
+- A batch archive that meets a Session which started running after the
+  confirmation, or one with background work the client did not count, now asks
+  again with the Host-reported activity before stopping and archiving it.
+- Group archive and delete actions now honor each member's workspace or Session
+  access. A Workspace delete that fails stays in its group and surfaces the
+  error instead of silently removing the group.
 
 ## [0.6.1] - 2026-12-27
 

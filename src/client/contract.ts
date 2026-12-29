@@ -65,6 +65,10 @@ export interface Services {
   renameSession: (sessionId: SessionId, title: string) => Promise<void>
   /** Delete a Workspace registration; directory and logs stay. */
   deleteWorkspace: (workspaceId: WorkspaceId) => Promise<void>
+  /** Check one workspace-resource action against the current peer's access. */
+  canAccessWorkspace: (workspaceId: WorkspaceId, action: 'workspace/delete') => boolean
+  /** Check one Session-resource action against the current peer's access. */
+  canAccessSession: (sessionId: SessionId, action: 'workspace/archiveSession') => boolean
   /** Adopt a picked host directory as a Workspace. */
   createWorkspace: (input: { path: string }) => Promise<WorkspaceView>
   /** Ask the environment for a directory, or `null` when it has no picker. */
