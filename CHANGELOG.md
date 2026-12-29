@@ -20,6 +20,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   longer appear as independent rows or count toward a group's running total.
 - Show an unread failed completion with the shipped error dot instead of the
   ordinary completed reminder, using DSH 0.3's `completionFailed` status.
+- Match the shipped workspace-row access gates: rename/edit, New Session,
+  archive-all, and delete now follow the peer's workspace and session
+  permissions.
+- Give each visible Session status dot an accessible name, matching the
+  shipped row's visually hidden status labels.
 
 ## [0.6.1] - 2026-12-27
 
