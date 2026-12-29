@@ -132,6 +132,7 @@ const EN_DICT = {
 	sessionMenu: "Session menu",
 	renameGroup: "Rename group…",
 	archiveGroup: "Archive all sessions in group…",
+	archiveWorkspace: "Archive all sessions in workspace…",
 	deleteGroupWorkspaces: "Delete all workspaces in group…",
 	removeFromGroup: "Move out of group",
 	moveToGroup: "Move to group",
@@ -151,6 +152,7 @@ const EN_DICT = {
 	nameWorkspace: "Workspace name",
 	nameSession: "Session name",
 	archiveGroupBody: "All {count} session(s) in this group will be archived. Workspaces stay.",
+	archiveWorkspaceBody: "All {count} session(s) in this workspace will be archived. The workspace stays.",
 	archiveGroupRunning: "{count} still-running session(s) will be stopped first.",
 	deleteGroupWorkspacesBody: "All {count} workspace(s) in this group will be removed from DSH. Session logs stay on disk. This cannot be undone.",
 	deleteWorkspaceBody: "The registration is removed from DSH. Session logs stay on disk.",
@@ -213,6 +215,7 @@ const ZH_DICT = {
 	sessionMenu: "会话菜单",
 	renameGroup: "重命名分组…",
 	archiveGroup: "归档组内全部会话…",
+	archiveWorkspace: "归档工作区全部会话…",
 	deleteGroupWorkspaces: "删除组内全部工作区…",
 	removeFromGroup: "移出分组",
 	moveToGroup: "移入分组",
@@ -232,6 +235,7 @@ const ZH_DICT = {
 	nameWorkspace: "工作区名称",
 	nameSession: "会话名称",
 	archiveGroupBody: "该分组内共 {count} 个会话将被归档。工作区保留。",
+	archiveWorkspaceBody: "该工作区内共 {count} 个会话将被归档。工作区保留。",
 	archiveGroupRunning: "其中 {count} 个仍在运行的会话会先被停止。",
 	deleteGroupWorkspacesBody: "该分组内共 {count} 个工作区将从 DSH 移除;会话日志仍保留在磁盘上。此操作不可撤销。",
 	deleteWorkspaceBody: "将从 DSH 移除该工作区登记;会话日志仍保留在磁盘上。",
@@ -382,6 +386,7 @@ function dialogKey(current) {
 		case "renameWorkspace": return `rename-workspace:${current.workspaceId}`;
 		case "renameSession": return `rename-session:${current.sessionId}`;
 		case "archiveGroup": return `archive-group:${current.groupId}`;
+		case "archiveWorkspace": return `archive-workspace:${current.workspaceId}`;
 		case "deleteGroupWorkspaces": return `delete-workspaces:${current.groupId}`;
 		case "deleteWorkspace": return `delete-workspace:${current.workspaceId}`;
 		case "archiveSession": return `archive-session:${current.sessionId}`;
@@ -482,6 +487,7 @@ function dialogTitle(dialog, messages) {
 		case "renameWorkspace": return messages.renameWorkspace;
 		case "renameSession": return messages.renameSession;
 		case "archiveGroup": return messages.archiveGroup;
+		case "archiveWorkspace": return messages.archiveWorkspace;
 		case "deleteGroupWorkspaces": return messages.deleteGroupWorkspaces;
 		case "deleteWorkspace": return messages.deleteWorkspace;
 		case "archiveSession": return messages.archiveConfirmTitle;
@@ -492,6 +498,10 @@ function dialogBody(dialog, messages) {
 	switch (dialog.kind) {
 		case "archiveGroup": {
 			const body = messages.archiveGroupBody(dialog.targets.length);
+			return dialog.running > 0 ? `${body} ${messages.archiveGroupRunning(dialog.running)}` : body;
+		}
+		case "archiveWorkspace": {
+			const body = messages.archiveWorkspaceBody(dialog.targets.length);
 			return dialog.running > 0 ? `${body} ${messages.archiveGroupRunning(dialog.running)}` : body;
 		}
 		case "deleteGroupWorkspaces": return messages.deleteGroupWorkspacesBody(dialog.workspaceIds.length);
@@ -1981,15 +1991,26 @@ function GroupedBrowser(props) {
 		const others = destinationsByWorkspace.get(workspace.workspaceId) ?? [];
 		const grouped = groupedIds.has(workspace.workspaceId);
 		const spec = () => {
-			const items = [{
-				id: "rename",
-				label: messages.renameWorkspace,
-				icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconEditOutlineRegular, {})
-			}, {
-				id: "newSession",
-				label: messages.newSession,
-				icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconProjectAddOutlineRegular, {})
-			}];
+			const archiveTargets = contentOf(workspace.workspaceId);
+			const archiveRunning = archiveTargets.filter(isRunning);
+			const items = [
+				{
+					id: "rename",
+					label: messages.renameWorkspace,
+					icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconEditOutlineRegular, {})
+				},
+				{
+					id: "newSession",
+					label: messages.newSession,
+					icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconProjectAddOutlineRegular, {})
+				},
+				{
+					id: "archiveSessions",
+					label: messages.archiveWorkspace,
+					icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconArchiveOutlineRegular, {}),
+					disabled: archiveTargets.length === 0
+				}
+			];
 			if (others.length > 0) items.push({
 				id: "move",
 				label: messages.moveToGroup,
@@ -2017,6 +2038,13 @@ function GroupedBrowser(props) {
 					current: label
 				}),
 				newSession: () => services.startSession(workspace.workspaceId),
+				archiveSessions: () => setDialog({
+					kind: "archiveWorkspace",
+					workspaceId: workspace.workspaceId,
+					targets: archiveTargets,
+					running: archiveRunning.length,
+					stopIds: archiveRunning
+				}),
 				remove: () => persist(currentGroups.map((group) => ({
 					...group,
 					workspaceIds: group.workspaceIds.filter((id) => id !== workspace.workspaceId)
@@ -2340,7 +2368,7 @@ function GroupedBrowser(props) {
 	* @param targets - the sessions the confirmation counted.
 	* @param stopIds - the targets whose running work the operator agreed to stop.
 	*/
-	const confirmArchiveGroup = async (targets, stopIds) => {
+	const confirmArchiveTargets = async (targets, stopIds) => {
 		const allowedToStop = new Set(stopIds);
 		setBusy(true);
 		try {
@@ -2406,7 +2434,10 @@ function GroupedBrowser(props) {
 				return;
 			}
 			case "archiveGroup":
-				await confirmArchiveGroup(current.targets, current.stopIds);
+				await confirmArchiveTargets(current.targets, current.stopIds);
+				return;
+			case "archiveWorkspace":
+				await confirmArchiveTargets(current.targets, current.stopIds);
 				return;
 			case "deleteGroupWorkspaces":
 				await confirmDeleteGroupWorkspaces(current.groupId, current.workspaceIds);

@@ -911,6 +911,47 @@ describe('GroupedBrowser archived rows', () => {
     expect(services.archiveSession).not.toHaveBeenCalledWith('blank-current')
   })
 
+  it('archives every live session in one workspace from its own menu', async () => {
+    const services = mountWithArchive()
+    await screen.findByText('repo')
+    const workspaceRow = document.querySelector('[data-row-key="workspace:repo"]') as Element
+    await userEvent.click(rowButtons(workspaceRow)[0] as HTMLElement)
+    const menu = await screen.findByRole('menu', { hidden: true })
+    await userEvent.click(within(menu).getByText(messages.archiveWorkspace))
+    const dialog = await screen.findByRole('dialog', { hidden: true })
+    expect(within(dialog).getByText(messages.archiveWorkspace)).toBeDefined()
+    expect(within(dialog).getByText(messages.archiveWorkspaceBody(1))).toBeDefined()
+    await userEvent.click(within(dialog).getByText(messages.ok))
+    await waitFor(() => { expect(services.archiveSession).toHaveBeenCalledWith('named') })
+    expect(services.archiveSession).not.toHaveBeenCalledWith('gone')
+    expect(services.archiveSession).not.toHaveBeenCalledWith('blank-current')
+  })
+
+  it('asks before stopping running work for a workspace archive', async () => {
+    const services = fakeServices()
+    const refusal = archiveRefusal('named')
+    services.archiveSession = vi.fn()
+      .mockRejectedValueOnce(refusal)
+      .mockResolvedValue(undefined)
+    const named = sessionRow('named', { running: true })
+    const repo = workspaceView('repo', ['named'])
+    render(<GroupedBrowser {...propsFor([repo], [named], services)} />)
+    await screen.findByText('repo')
+    const workspaceRow = document.querySelector('[data-row-key="workspace:repo"]') as Element
+    await userEvent.click(rowButtons(workspaceRow)[0] as HTMLElement)
+    const menu = await screen.findByRole('menu', { hidden: true })
+    await userEvent.click(within(menu).getByText(messages.archiveWorkspace))
+    const dialog = await screen.findByRole('dialog', { hidden: true })
+    expect(within(dialog).getByText(
+      `${messages.archiveWorkspaceBody(1)} ${messages.archiveGroupRunning(1)}`,
+    )).toBeDefined()
+    await userEvent.click(within(dialog).getByText(messages.ok))
+    await waitFor(() => {
+      expect(services.archiveSession).toHaveBeenNthCalledWith(1, 'named')
+      expect(services.archiveSession).toHaveBeenNthCalledWith(2, 'named', { stopActivity: true })
+    })
+  })
+
   it('asks before stopping running work, then archives', async () => {
     const services = fakeServices()
     // The Host's refusal shape: the class name and RPC code are what the
