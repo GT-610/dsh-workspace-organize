@@ -66,6 +66,28 @@ export function mainSessionId(list: SessionListState): SessionId | undefined {
 }
 
 /**
+ * Resolve the visible row that represents the Session retained by the main
+ * view. A subagent or side Session has no row of its own; walk its lineage to
+ * the nearest ordinary ancestor, stopping safely on a missing parent or a
+ * cycle when there is no visible row to select.
+ * @param list - sessions list snapshot.
+ * @returns the row to mark selected, or `undefined` when none represents it.
+ */
+export function currentRowSessionId(list: SessionListState): SessionId | undefined {
+  let session = Object.values(list.byId)
+    .find(row => (row.retainedBy.mainView ?? 0) > 0)
+  const seen = new Set<SessionId>()
+  while (session !== undefined && (session.origin === 'subagent' || session.origin === 'side')) {
+    if (seen.has(session.id) || session.parentId === undefined) return undefined
+    seen.add(session.id)
+    const parent = list.byId[session.parentId]
+    if (parent === undefined) return undefined
+    session = parent
+  }
+  return session?.id
+}
+
+/**
  * Whether one session renders as a row at all.
  *
  * Ordinary sessions do. Two classes do not, and both are excluded here rather

@@ -50,7 +50,7 @@ import type { WorkspaceGroup } from '../shared/contract.ts'
 import { SessionRowActions } from './actions.tsx'
 import type { OrganizeBrowserProps, SessionMenuTarget } from './contract.ts'
 import { asWorkspaceId } from './contract.ts'
-import { DialogHost, dialogKey, type Dialog } from './dialogs.tsx'
+import { DialogHost, dialogKey, type ArchiveRefusedSession, type Dialog } from './dialogs.tsx'
 import {
   applyWorkspaceDrop,
   sameWorkspaceDrop,
@@ -73,6 +73,7 @@ import {
 import { messagesFrom } from './i18n.ts'
 import {
   contentSessionIds,
+  currentRowSessionId,
   groupRollUp,
   mainSessionId,
   rowStatus,
@@ -422,7 +423,11 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
   // visibility does not depend on that, or opening a panel would reshuffle the
   // tree.
   const main = useMemo(() => mainSessionId(list), [list])
-  const currentSessionId = panelActive ? undefined : main
+  // Selection follows the row the shipped tree would highlight, not the raw
+  // retained id: a side or subagent Session has no row, so its nearest visible
+  // ancestor carries the selection.
+  const rowSessionId = useMemo(() => currentRowSessionId(list), [list])
+  const currentSessionId = panelActive ? undefined : rowSessionId
   const activeWorkspaceId = useMemo(() => {
     if (currentSessionId === undefined) return undefined
     return workspaces.find(workspace => workspace.sessionIds.includes(currentSessionId))?.workspaceId
@@ -1149,37 +1154,50 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
       ...(running > 0 ? [`${running} ${messages.unitRunning}`] : []),
       ...(pending > 0 ? [`${pending} ${messages.unitPending}`] : []),
     ].join(' · ')
-    const spec = (): MenuSpec => ({
-      items: [
+    const spec = (): MenuSpec => {
+      const canArchive = content.every(sessionId =>
+        services.canAccessSession(sessionId, 'workspace/archiveSession'))
+      const canDelete = allMembers.every(member =>
+        services.canAccessWorkspace(member.workspaceId, 'workspace/delete'))
+      const items: MenuItem[] = [
         { id: 'rename', label: messages.renameGroup, icon: <IconEditOutlineRegular /> },
-        { id: 'archive', label: messages.archiveGroup, icon: <IconArchiveOutlineRegular /> },
-        { id: 'newGroup', label: messages.newGroup, icon: <IconProjectAddOutlineRegular /> },
-        {
+      ]
+      if (canArchive) {
+        items.push({ id: 'archive', label: messages.archiveGroup, icon: <IconArchiveOutlineRegular /> })
+      }
+      items.push({ id: 'newGroup', label: messages.newGroup, icon: <IconProjectAddOutlineRegular /> })
+      if (canDelete) {
+        items.push({
           id: 'deleteWorkspaces',
           label: messages.deleteGroupWorkspaces,
           icon: <IconTrashOutlineRegular />,
           danger: true,
-        },
-        { id: 'ungroup', label: messages.ungroup, icon: <IconFolderOpenOutlineRegular />, danger: true },
-      ],
-      actions: {
+        })
+      }
+      items.push({ id: 'ungroup', label: messages.ungroup, icon: <IconFolderOpenOutlineRegular />, danger: true })
+      const actions: Record<string, () => void> = {
         rename: () => setDialog({ kind: 'renameGroup', groupId: group.id, current: group.name }),
-        archive: () => setDialog({
+        newGroup: () => setDialog({ kind: 'createGroup' }),
+        ungroup: () => persist(currentGroups.filter(current => current.id !== group.id)),
+      }
+      if (canArchive) {
+        actions.archive = () => setDialog({
           kind: 'archiveGroup',
           groupId: group.id,
           targets: content,
           running: stopIds.length,
           stopIds,
-        }),
-        newGroup: () => setDialog({ kind: 'createGroup' }),
-        deleteWorkspaces: () => setDialog({
+        })
+      }
+      if (canDelete) {
+        actions.deleteWorkspaces = () => setDialog({
           kind: 'deleteGroupWorkspaces',
           groupId: group.id,
           workspaceIds: allMembers.map(member => member.workspaceId),
-        }),
-        ungroup: () => persist(currentGroups.filter(current => current.id !== group.id)),
-      },
-    })
+        })
+      }
+      return { items, actions }
+    }
     return (
       <div key={group.id} className="dwo-group-node">
         <div
@@ -1328,19 +1346,52 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
     stopIds: readonly SessionId[],
   ): Promise<void> => {
     const allowedToStop = new Set(stopIds)
+    const refused: ArchiveRefusedSession[] = []
     setBusy(true)
     try {
       for (const sessionId of targets) {
         try {
           await services.archiveSession(sessionId)
         } catch (error) {
-          if (activeSessionRefusal(error) === undefined || !allowedToStop.has(sessionId)) {
+          const activity = activeSessionRefusal(error)
+          if (activity === undefined) {
             console.warn('workspace-organize: archive refused', sessionId, error)
+            continue
+          }
+          if (!allowedToStop.has(sessionId)) {
+            const row = list.byId[sessionId]
+            refused.push({
+              sessionId,
+              title: row?.title || row?.displayTitle || '',
+              activity,
+            })
             continue
           }
           await services.archiveSession(sessionId, { stopActivity: true })
             .catch(retry => console.warn('workspace-organize: archive refused', sessionId, retry))
         }
+      }
+    } finally {
+      setBusy(false)
+      // A Session that began running after the dialog opened, or one with a
+      // background job or reminder the client status does not count, must get
+      // a fresh confirmation. The operator has not agreed to stop that work.
+      setDialog(refused.length === 0 ? undefined : { kind: 'archiveRefused', items: refused })
+    }
+  }
+
+  /**
+   * Apply the operator's second confirmation for Sessions the Host refused to
+   * archive while active work was still running. Every listed Session was
+   * shown with its reported activity before this point.
+   * @param items - the refused Sessions and the work that will be stopped.
+   */
+  const confirmArchiveRefused = async (items: readonly ArchiveRefusedSession[]): Promise<void> => {
+    setBusy(true)
+    try {
+      for (const { sessionId } of items) {
+        await services.archiveSession(sessionId, { stopActivity: true })
+          .catch(error => console.warn('workspace-organize: archive refused', sessionId, error))
       }
     } finally {
       setBusy(false)
@@ -1357,17 +1408,37 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
     groupId: string,
     workspaceIds: readonly string[],
   ): Promise<void> => {
+    const failed: string[] = []
     setBusy(true)
     try {
       for (const workspaceId of workspaceIds) {
-        await services.deleteWorkspace(asWorkspaceId(workspaceId))
-          .catch(error => console.warn('workspace-organize: delete failed', workspaceId, error))
+        try {
+          await services.deleteWorkspace(asWorkspaceId(workspaceId))
+        } catch (error) {
+          failed.push(workspaceId)
+          console.warn('workspace-organize: delete failed', workspaceId, error)
+        }
       }
-      persist(currentGroups.filter(candidate => candidate.id !== groupId))
     } finally {
       setBusy(false)
-      setDialog(undefined)
     }
+    if (failed.length === 0) {
+      persist(currentGroups.filter(candidate => candidate.id !== groupId))
+      setDialog(undefined)
+      return
+    }
+    // A failed member stays in its group instead of silently becoming
+    // ungrouped. Successful deletions leave the document, and the dialog keeps
+    // only the failed members so a retry cannot repeat the whole batch.
+    persist(currentGroups.map(group => (group.id === groupId
+      ? { ...group, workspaceIds: group.workspaceIds.filter(id => failed.includes(id)) }
+      : group)))
+    setDialog(current => (current !== undefined
+      && current.kind === 'deleteGroupWorkspaces'
+      && current.groupId === groupId
+      ? { ...current, workspaceIds: failed }
+      : current))
+    throw new Error(messages.deleteGroupFailed(failed.length))
   }
 
   /** Apply the dialog the operator confirmed. */
@@ -1416,9 +1487,11 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
         await services.archiveSession(current.sessionId, { stopActivity: true })
         setDialog(undefined)
         return
+      case 'archiveRefused':
+        await confirmArchiveRefused(current.items)
+        return
       case 'deleteWorkspace': {
         await services.deleteWorkspace(current.workspaceId)
-          .catch(error => console.warn('workspace-organize: delete failed', error))
         setDialog(undefined)
         return
       }

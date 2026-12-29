@@ -12,6 +12,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { messages } from './i18n.ts'
 import {
   contentSessionIds,
+  currentRowSessionId,
   groupRollUp,
   mainSessionId,
   rowStatus,
@@ -139,6 +140,46 @@ describe('sessionShown', () => {
     expect(sessionShown(current, current.id, current.id, new Set(), 'default')).toBe(true)
     expect(sessionShown(current, current.id, current.id, new Set(), 'show')).toBe(true)
     expect(sessionShown(current, current.id, current.id, new Set(), 'only')).toBe(false)
+  })
+})
+
+describe('currentRowSessionId', () => {
+  it('resolves a side main Session to its nearest ordinary ancestor', () => {
+    const parent = row('parent')
+    const child = row('child', { origin: 'subagent', parentId: parent.id })
+    const side = row('side', {
+      origin: 'side',
+      parentId: child.id,
+      retainedBy: { mainView: 1 } as SessionSummary['retainedBy'],
+    })
+    expect(currentRowSessionId(list([parent, child, side]))).toBe('parent')
+  })
+
+  it('resolves a subagent main Session to its nearest ordinary ancestor', () => {
+    const parent = row('parent')
+    const child = row('child', {
+      origin: 'subagent',
+      parentId: parent.id,
+      retainedBy: { mainView: 1 } as SessionSummary['retainedBy'],
+    })
+    expect(currentRowSessionId(list([parent, child]))).toBe('parent')
+  })
+
+  it('returns undefined for a missing parent or a lineage cycle', () => {
+    const orphan = row('orphan', {
+      origin: 'side',
+      parentId: id('missing'),
+      retainedBy: { mainView: 1 } as SessionSummary['retainedBy'],
+    })
+    expect(currentRowSessionId(list([orphan]))).toBeUndefined()
+
+    const first = row('first', { origin: 'side', parentId: id('second') })
+    const second = row('second', {
+      origin: 'subagent',
+      parentId: first.id,
+      retainedBy: { mainView: 1 } as SessionSummary['retainedBy'],
+    })
+    expect(currentRowSessionId(list([first, second]))).toBeUndefined()
   })
 })
 
