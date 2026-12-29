@@ -260,6 +260,40 @@ describe('GroupedBrowser rows', () => {
     await screen.findByText('named')
     expect(document.querySelector('[data-row-key="session:spawned"]')).toBeNull()
   })
+
+  it('leaves a side-origin session out of the sidebar', async () => {
+    const current = sessionRow('blank-current', {
+      blank: true,
+      retainedBy: { mainView: 1 } as SessionSummary['retainedBy'],
+    })
+    const named = sessionRow('named')
+    const side = sessionRow('side', { origin: 'side', parentId: id('named') })
+    const repo = workspaceView('repo', ['named', 'side', 'blank-current'])
+    render(<GroupedBrowser {...propsFor([repo], [current, named, side], fakeServices())} />)
+    await screen.findByText('named')
+    expect(document.querySelector('[data-row-key="session:side"]')).toBeNull()
+  })
+
+  it('paints an unread failed completion with the error dot', async () => {
+    const current = sessionRow('blank-current', {
+      blank: true,
+      retainedBy: { mainView: 1 } as SessionSummary['retainedBy'],
+    })
+    const named = sessionRow('named')
+    const repo = workspaceView('repo', ['named', 'blank-current'])
+    const statuses: SessionStatusSnapshot = new Map([
+      [id('named'), {
+        running: false,
+        pendingInteraction: undefined,
+        completionUnread: true,
+        completionFailed: true,
+      }],
+    ])
+    render(<GroupedBrowser {...propsFor([repo], [current, named], fakeServices(), statuses)} />)
+    await screen.findByText('named')
+    const row = document.querySelector('[data-row-key="session:named"]')
+    expect(row?.querySelector('[data-state-dot="error"]')).not.toBeNull()
+  })
 })
 
 /** The menu trigger one Session row carries, if it renders one. */
