@@ -16,7 +16,7 @@ A DSH plugin that groups sidebar workspaces into named groups and browses them a
 - **Workspace editing.** On DSH 0.4 the workspace menu opens the shipped **Edit workspace…** dialog for the name, folders, main folder, and unavailable-folder state. On 0.3 it keeps the plugin's own rename dialog.
 - **Search and folding.** Search sessions by title, or expand and collapse everything. Expansion state and the archive filter are kept in localStorage across reloads.
 - **Separate storage.** Groups are the plugin's own document, separate from the official workspace registry. Workspaces and sessions change only when you act on them.
-- **No stacked menus.** Rows another plugin has claimed get no menu from this plugin.
+- **No stacked menus.** Rows another plugin has claimed get no menu from this plugin. This plugin's menus and the shell's shared Session menu are mutually exclusive: opening one closes the other first, so two popups never stay stacked.
 
 ## Install
 

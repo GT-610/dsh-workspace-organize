@@ -250,6 +250,13 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
   const [workspaceDrag, setWorkspaceDrag] = useState<WorkspaceDragState | null>(null)
   const [menu, setMenu] = useState<OpenMenu | undefined>(undefined)
   const [dialog, setDialog] = useState<Dialog | undefined>(undefined)
+
+  // Only one popup may be visible at a time. The Session menu belongs to the
+  // shell's shared menu service, so track it to close the browser's own row or
+  // view menu whenever any surface opens a Session menu (right-click included).
+  useEffect(() => {
+    if (sessionMenuOn !== null) setMenu(undefined)
+  }, [sessionMenuOn])
   const [busy, setBusy] = useState(false)
   const [hostSaved, setHostSaved] = useState(true)
   const [saveFailed, setSaveFailed] = useState(false)
@@ -761,6 +768,9 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
     at: { x: number; y: number },
     returnFocus?: HTMLElement,
   ): void => {
+    // A right-click on a Workspace, group, or view control must replace an
+    // already-open shared Session menu; otherwise the two portals stack.
+    services.closeSessionMenu()
     setMenu({ rowKey, at, items: spec.items, actions: spec.actions, selectedId: spec.selectedId, returnFocus })
   }
 
@@ -851,7 +861,10 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
         // plugin instead of racing it.
         {...(isBlank
           ? { onKeyDown: rowKeyDown, onContextMenu: (event: React.MouseEvent) => event.preventDefault() }
-          : contextMenu.getTriggerProps({ kind: 'session', value: target }, { onKeyDown: rowKeyDown }))}
+          : contextMenu.getTriggerProps(
+              { kind: 'session', value: target },
+              { onKeyDown: rowKeyDown, onContextMenu: () => setMenu(undefined) },
+            ))}
       >
         <span className="dwo-slot">
           {!isArchived && !isBlank && status.state !== 'idle' && (
@@ -894,6 +907,9 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
                   // The card hangs off the trigger the way the shipped button
                   // places it; its own dismissal is the shell's business.
                   const rect = event.currentTarget.getBoundingClientRect()
+                  // Close this browser's own menu before the shared popup opens,
+                  // so neither tree's portal can outlive the other's trigger.
+                  setMenu(undefined)
                   services.openSessionMenu(target, { x: rect.left, y: rect.bottom + 4 })
                 }}
               >

@@ -25,6 +25,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   permissions.
 - Give each visible Session status dot an accessible name, matching the
   shipped row's visually hidden status labels.
+- Opening one of the grouped browser's menus now closes the shell's shared
+  Session menu, and an opening Session menu closes the grouped browser's menu.
+  Right-clicking a Workspace after a Session, or the reverse, no longer leaves
+  two popups stacked on screen.
 
 ## [0.6.1] - 2026-12-27
 

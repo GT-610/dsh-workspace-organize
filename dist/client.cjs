@@ -1428,6 +1428,9 @@ function GroupedBrowser(props) {
 	const [workspaceDrag, setWorkspaceDrag] = (0, react.useState)(null);
 	const [menu, setMenu] = (0, react.useState)(void 0);
 	const [dialog, setDialog] = (0, react.useState)(void 0);
+	(0, react.useEffect)(() => {
+		if (sessionMenuOn !== null) setMenu(void 0);
+	}, [sessionMenuOn]);
 	const [busy, setBusy] = (0, react.useState)(false);
 	const [hostSaved, setHostSaved] = (0, react.useState)(true);
 	const [saveFailed, setSaveFailed] = (0, react.useState)(false);
@@ -1875,6 +1878,7 @@ function GroupedBrowser(props) {
 	* @param returnFocus - control that opened the card, for focus return.
 	*/
 	const openMenu = (rowKey, spec, at, returnFocus) => {
+		services.closeSessionMenu();
 		setMenu({
 			rowKey,
 			at,
@@ -1955,7 +1959,10 @@ function GroupedBrowser(props) {
 			} : contextMenu.getTriggerProps({
 				kind: "session",
 				value: target
-			}, { onKeyDown: rowKeyDown }),
+			}, {
+				onKeyDown: rowKeyDown,
+				onContextMenu: () => setMenu(void 0)
+			}),
 			children: [
 				/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 					className: "dwo-slot",
@@ -2004,6 +2011,7 @@ function GroupedBrowser(props) {
 									return;
 								}
 								const rect = event.currentTarget.getBoundingClientRect();
+								setMenu(void 0);
 								services.openSessionMenu(target, {
 									x: rect.left,
 									y: rect.bottom + 4
