@@ -10,9 +10,10 @@ A DSH plugin that groups sidebar workspaces into named groups and browses them a
 
 - **Grouped browsing.** Adds a group layer to the shipped sidebar. Row heights, type scale, icons, and disclosure behavior match the shipped sidebar; theming and menus follow the shell.
 - **Drag to organize.** Drag a workspace row onto a group header to add it to the end of that group. Drop it on the upper or lower half of a grouped workspace row to insert it before or after that row. While you drag a grouped workspace, a "Move out of group" strip appears at the bottom of the list; drop it there to move it out. The row menus do the same for keyboard and touch.
-- **What gets shown.** The sidebar keeps a single "New Session" placeholder for the blank session the main view currently holds. Subagent sessions get no row of their own and count toward the parent's running work only. Sessions with no workspace go under "Ungrouped sessions" and can still be opened.
+- **What gets shown.** The sidebar keeps a single "New Session" placeholder for the blank session the main view currently holds. Subagent and side-origin sessions get no row of their own; subagents count toward the parent's running work only. Sessions with no workspace go under "Ungrouped sessions" and can still be opened. An unread failed completion gets the shell's error dot, not the ordinary completed green dot.
 - **Session menus.** A session row opens the shell's shared context menu: pin, rename, fork, copy session ID, archive, and restore are all there, along with menu items other plugins contribute. The shell owns the related dialogs and notices. Pinned sessions lead their workspace (or the ungrouped list); the New Session placeholder still comes first.
-- **Archive and bulk actions.** Archive or restore a single session, archive every session in a group, or delete every workspace in a group. When sessions still have running turns, subagents, background jobs, or reminders, the plugin lists that work and stops it only after confirmation. The counts shown cover only the sessions or workspaces that will actually be processed.
+- **Archive and bulk actions.** Archive or restore a single session, archive every session in a workspace or group, or delete every workspace in a group. When sessions still have running turns, subagents, background jobs, or reminders, the plugin lists that work and stops it only after confirmation. The counts shown cover only the sessions or workspaces that will actually be processed.
+- **Workspace editing.** On DSH 0.4 the workspace menu opens the shipped **Edit workspace…** dialog for the name, folders, main folder, and unavailable-folder state. On 0.3 it keeps the plugin's own rename dialog.
 - **Search and folding.** Search sessions by title, or expand and collapse everything. Expansion state and the archive filter are kept in localStorage across reloads.
 - **Separate storage.** Groups are the plugin's own document, separate from the official workspace registry. Workspaces and sessions change only when you act on them.
 - **No stacked menus.** Rows another plugin has claimed get no menu from this plugin.
@@ -50,10 +51,12 @@ Restart DSH afterwards. `dist/` is committed, so a git install needs no build-sc
 | Rename / dissolve a group | Right-click the group row, or ⋯ |
 | Archive every session in a group | Group row ⋯ → Archive all sessions in group… |
 | Delete every workspace in a group | Group row ⋯ → Delete all workspaces in group… |
+| Archive every session in a workspace | Workspace row ⋯ → Archive all sessions in workspace… |
 | Move or reorder workspaces by dragging | Drop on a group header (to the end of that group), or on the upper/lower half of a grouped workspace row (before/after it) |
 | Move a workspace into a group | Workspace row ⋯ → Move to group → pick a group |
 | Move a workspace out of its group | Drop it on the "Move out of group" strip, or workspace row ⋯ → Move out of group (only when the workspace is in a group) |
 | Start a session in this workspace | Workspace row ⋯ or the new-session button at the end of the row |
+| Edit a workspace | Workspace row ⋯ → Edit workspace… (DSH 0.4; name, folders, and main folder) or Rename workspace… (DSH 0.3) |
 | Pin / unpin a session | Pin button at the end of the session row, or the session row's ⋯ / context menu |
 | Rename / fork / copy session ID | Session row ⋯ / context menu |
 | Archive / restore one session | Archive button at the end of the session row, or the session row's ⋯ / context menu |
@@ -72,10 +75,11 @@ Restart DSH afterwards. `dist/` is committed, so a git install needs no build-sc
 
 - **Supported range.** `engines.dsh` is `>=0.3.0-rc.5 <0.5.0-0`: the current line is covered from its last RC (now `0.3.0-rc.5`, plus later 0.3 releases), and the next line up to its newest build (now `0.4.0-rc.1`).
 - **Rolling forward.** Each new build of the next line becomes the compat CI target. Once that line has its last RC and the line after ships its alpha, raise the floor one line and drop the old line's compatibility shims. `next`-channel users get a full line of transition time, and `alpha`-channel upgraders never land on an unverified breaking change.
-- One `dist/` covers both lines. In 0.4 a workspace owns an environment (one or more directories), the workspace menu action moved from `workspace.rename` to `workspace.edit`, and Cordis service keys and listener options changed shape; none of that touches the slot hooks or the `workspaces` and `uiWorkspace` calls the plugin relies on, so the sources are shared with 0.3. CI verifies both lines with the Cordis and React versions their shells supply.
+- One `dist/` covers both lines. In 0.4 a workspace owns an environment (one or more directories); when `uiWorkspace.editProject` is present the workspace menu opens the shipped **Edit workspace…** dialog, while 0.3 keeps the plugin's own rename dialog. Cordis service keys and listener options also changed shape; CI verifies both lines with the Cordis and React versions their shells supply.
 - Copy follows the DSH language setting; switching languages needs no reload.
 - Web half only; the desktop shell and a browser behave the same.
-- Coexists with right-click plugins. Shadowing does not render the official session-row child slots, so **hover buttons** and **row decorations** from other plugins do not appear on grouped rows. **Menus** do: a session row opens the shell's shared context menu, which carries official and third-party items.
+- Coexists with right-click plugins. Shadowing does not render the official session-row child slots, so **hover buttons** and **row decorations** from other plugins do not appear on grouped rows. **Menus** do: a session row opens the shell's shared context menu, which carries official and third-party items. The 0.4 `sidebar.workspaces.header.action` is another absent child slot, so it does not appear in the grouped view.
+- Because the plugin owns the whole `sidebar.workspaces` surface, the shipped **Group by** modes (WorkSpace, Workspace Tree, In one list), Last updated/Manual ordering, and Session drag ordering are not inherited. These existed in 0.2.2 already; they are not new in 0.3/0.4, and this plugin still offers only its own grouped tree.
 - The trailing archive and pin buttons are the plugin's own restatement of the shipped pair, shown only when the same peer access the shipped buttons check allows. The shipped pair belongs to the child slots that are not rendered.
 
 ## How it works

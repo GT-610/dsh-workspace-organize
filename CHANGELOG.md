@@ -10,6 +10,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The workspace row menu now archives every live Session of that workspace,
   with the same stop-and-archive confirmation the group action uses.
+- When the shell provides DSH 0.4's `uiWorkspace.editProject`, the workspace
+  menu opens the shipped **Edit workspace…** dialog for the name, folders, and
+  main folder. DSH 0.3 keeps the plugin's own rename dialog.
 
 ### Fixed
 

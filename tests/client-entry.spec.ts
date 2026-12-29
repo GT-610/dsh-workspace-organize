@@ -118,6 +118,20 @@ describe('client entry', () => {
     expect(rename).toHaveBeenCalledWith('w1', 'New')
   })
 
+  it('uses the 0.4 workspace editor only when the running service provides one', () => {
+    const editProject = vi.fn()
+    const withEditor = servicesOf(mountClient({ uiWorkspace: { editProject } }).captured)
+    expect(withEditor.hasWorkspaceEditor()).toBe(true)
+    withEditor.editWorkspace('w1' as never)
+    expect(editProject).toHaveBeenCalledWith('w1')
+
+    const { captured, warnings } = mountClient()
+    const fallback = servicesOf(captured)
+    expect(fallback.hasWorkspaceEditor()).toBe(false)
+    expect(() => fallback.editWorkspace('w1' as never)).not.toThrow()
+    expect(warnings.join('\n')).toContain('uiWorkspace is unavailable; editWorkspace is a no-op')
+  })
+
   it('applies a Session rename through the binding the controller lends', async () => {
     const rename = vi.fn().mockResolvedValue(undefined)
     const using = vi.fn(async (

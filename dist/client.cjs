@@ -122,6 +122,7 @@ const EN_DICT = {
 	workspaceMenu: "Workspace menu",
 	groupMenu: "Group menu",
 	renameWorkspace: "Rename workspace…",
+	editWorkspace: "Edit workspace…",
 	deleteWorkspace: "Delete workspace…",
 	renameSession: "Rename session…",
 	archiveSession: "Archive session",
@@ -205,6 +206,7 @@ const ZH_DICT = {
 	workspaceMenu: "工作区菜单",
 	groupMenu: "分组菜单",
 	renameWorkspace: "重命名工作区…",
+	editWorkspace: "编辑工作区…",
 	deleteWorkspace: "删除工作区…",
 	renameSession: "重命名会话…",
 	archiveSession: "归档会话",
@@ -1356,6 +1358,7 @@ const DRAG_PREVIEW_PROPERTIES = [
 function GroupedBrowser(props) {
 	const { wide, expandSidebar, services, t } = props;
 	const { useWorkspaces, useSessions, useSessionStatus } = props;
+	const workspaceEditorAvailable = services.hasWorkspaceEditor();
 	const messages = messagesFrom(t);
 	const workspaceSnapshot = useWorkspaces((snapshot) => snapshot);
 	const list = useSessions((snapshot) => snapshot);
@@ -1994,7 +1997,11 @@ function GroupedBrowser(props) {
 			const archiveTargets = contentOf(workspace.workspaceId);
 			const archiveRunning = archiveTargets.filter(isRunning);
 			const items = [
-				{
+				workspaceEditorAvailable ? {
+					id: "edit",
+					label: messages.editWorkspace,
+					icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconEditOutlineRegular, {})
+				} : {
 					id: "rename",
 					label: messages.renameWorkspace,
 					icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconEditOutlineRegular, {})
@@ -2032,11 +2039,11 @@ function GroupedBrowser(props) {
 				danger: true
 			});
 			const actions = {
-				rename: () => setDialog({
+				...workspaceEditorAvailable ? { edit: () => services.editWorkspace(workspace.workspaceId) } : { rename: () => setDialog({
 					kind: "renameWorkspace",
 					workspaceId: workspace.workspaceId,
 					current: label
-				}),
+				}) },
 				newSession: () => services.startSession(workspace.workspaceId),
 				archiveSessions: () => setDialog({
 					kind: "archiveWorkspace",
@@ -2875,6 +2882,17 @@ function createServices(ctx) {
 		return service;
 	};
 	/**
+	* The optional 0.4 edit-dialog face of uiWorkspace.
+	*
+	* Read at call time, not cached, for the same reason as the other services:
+	* the shell can replace its service while this plugin stays mounted.
+	* @returns the face when this shell implements Edit workspace.
+	*/
+	const workspaceEditor = () => {
+		const service = ctx.get("uiWorkspace");
+		return typeof service?.editProject === "function" ? service : void 0;
+	};
+	/**
 	* Pin or unpin one Session.
 	* @param pinned - whether to pin or unpin.
 	* @param sessionId - the Session to move in or out of the pin set.
@@ -2907,6 +2925,15 @@ function createServices(ctx) {
 			await uiWorkspace().unarchiveSession(sessionId);
 		},
 		renameWorkspace: (workspaceId, title) => workspaces().rename(workspaceId, title).then(() => void 0),
+		hasWorkspaceEditor: () => workspaceEditor() !== void 0,
+		editWorkspace: (workspaceId) => {
+			const editor = workspaceEditor();
+			if (editor?.editProject === void 0) {
+				unavailable("editWorkspace");
+				return;
+			}
+			editor.editProject(workspaceId);
+		},
 		renameSession: async (sessionId, title) => {
 			const sessions = ctx.get("sessions");
 			if (sessions === void 0) throw new Error("workspace-organize: the sessions service is unavailable");

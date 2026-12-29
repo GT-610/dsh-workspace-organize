@@ -70,6 +70,16 @@ function unavailable(operation: string): void {
 }
 
 /**
+ * The part of the 0.4 uiWorkspace service this plugin adds over 0.3.
+ *
+ * Kept structural so the same source compiles against the 0.3 packages, whose
+ * service predates Edit workspace and has no `editProject` member.
+ */
+interface WorkspaceEditorFace {
+  editProject?: (workspaceId: WorkspaceId) => void
+}
+
+/**
  * Resolve the official operations once, lazily at call time.
  *
  * Every member reads its service from `ctx` when it runs, so an operation whose
@@ -108,6 +118,17 @@ function createServices(ctx: Context): Services {
     return service
   }
   /**
+   * The optional 0.4 edit-dialog face of uiWorkspace.
+   *
+   * Read at call time, not cached, for the same reason as the other services:
+   * the shell can replace its service while this plugin stays mounted.
+   * @returns the face when this shell implements Edit workspace.
+   */
+  const workspaceEditor = (): WorkspaceEditorFace | undefined => {
+    const service = ctx.get('uiWorkspace') as (WorkspaceEditorFace | undefined)
+    return typeof service?.editProject === 'function' ? service : undefined
+  }
+  /**
    * Pin or unpin one Session.
    * @param pinned - whether to pin or unpin.
    * @param sessionId - the Session to move in or out of the pin set.
@@ -139,6 +160,15 @@ function createServices(ctx: Context): Services {
     },
     renameWorkspace: (workspaceId: WorkspaceId, title: string) =>
       workspaces().rename(workspaceId, title).then(() => undefined),
+    hasWorkspaceEditor: () => workspaceEditor() !== undefined,
+    editWorkspace: (workspaceId: WorkspaceId) => {
+      const editor = workspaceEditor()
+      if (editor?.editProject === undefined) {
+        unavailable('editWorkspace')
+        return
+      }
+      editor.editProject(workspaceId)
+    },
     renameSession: async (sessionId: SessionId, title: string) => {
       // The shipped rename route: the session controller lends a reference whose
       // binding owns the rename, so the Host applies it through the same

@@ -162,6 +162,7 @@ const DRAG_PREVIEW_PROPERTIES = [
 export function GroupedBrowser(props: OrganizeBrowserProps) {
   const { wide, expandSidebar, services, t } = props
   const { useWorkspaces, useSessions, useSessionStatus } = props
+  const workspaceEditorAvailable = services.hasWorkspaceEditor()
   // Built on every render: the bound `t` keeps a stable identity across a
   // language switch, so memoizing on it would keep the previous language.
   const messages = messagesFrom(t)
@@ -911,7 +912,9 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
       const archiveTargets = contentOf(workspace.workspaceId)
       const archiveRunning = archiveTargets.filter(isRunning)
       const items: MenuItem[] = [
-        { id: 'rename', label: messages.renameWorkspace, icon: <IconEditOutlineRegular /> },
+        workspaceEditorAvailable
+          ? { id: 'edit', label: messages.editWorkspace, icon: <IconEditOutlineRegular /> }
+          : { id: 'rename', label: messages.renameWorkspace, icon: <IconEditOutlineRegular /> },
         { id: 'newSession', label: messages.newSession, icon: <IconProjectAddOutlineRegular /> },
         {
           id: 'archiveSessions',
@@ -933,7 +936,13 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
       }
       items.push({ id: 'delete', label: messages.deleteWorkspace, icon: <IconTrashOutlineRegular />, danger: true })
       const actions: Record<string, () => void> = {
-        rename: () => setDialog({ kind: 'renameWorkspace', workspaceId: workspace.workspaceId, current: label }),
+        ...(workspaceEditorAvailable
+          ? { edit: () => services.editWorkspace(workspace.workspaceId) }
+          : {
+              rename: () => setDialog({
+                kind: 'renameWorkspace', workspaceId: workspace.workspaceId, current: label,
+              }),
+            }),
         newSession: () => services.startSession(workspace.workspaceId),
         archiveSessions: () => setDialog({
           kind: 'archiveWorkspace',

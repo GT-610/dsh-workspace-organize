@@ -51,6 +51,16 @@ export interface Services {
   unarchiveSession: (sessionId: SessionId) => Promise<void>
   /** Rename a Workspace on the Host. */
   renameWorkspace: (workspaceId: WorkspaceId, title: string) => Promise<void>
+  /**
+   * Whether the running ui-workspace exposes its 0.4 "Edit workspace" dialog.
+   *
+   * The dialog owns both the title and the workspace's folders. The plugin
+   * only opens it so every edit follows the shell's own validation, save, and
+   * notice path.
+   */
+  hasWorkspaceEditor: () => boolean
+  /** Open the DSH 0.4+ Edit workspace dialog for one Workspace. */
+  editWorkspace: (workspaceId: WorkspaceId) => void
   /** Rename a Session through its own controller binding. */
   renameSession: (sessionId: SessionId, title: string) => Promise<void>
   /** Delete a Workspace registration; directory and logs stay. */
