@@ -49,7 +49,7 @@ function workspaceView(title: string, members: readonly string[]): WorkspaceView
 }
 
 /** The operations a mounted browser should reach, recorded per call. */
-function fakeServices() {
+function fakeServices(): Services {
   return {
     openSession: vi.fn(),
     startSession: vi.fn(),
@@ -68,7 +68,7 @@ function fakeServices() {
     editWorkspace: vi.fn(),
     pinSession: vi.fn().mockResolvedValue(undefined),
     unpinSession: vi.fn().mockResolvedValue(undefined),
-  } satisfies Services
+  }
 }
 
 /** One target the browser handed the shell's shared-menu trigger during render. */
@@ -698,6 +698,55 @@ describe('GroupedBrowser menus', () => {
     // The row that owns the gesture takes the keyboard back when the card closes.
     expect(menu.getAttribute('data-menu-return-focus')).toBe('workspace:repo')
     expect(within(menu).getByText(messages.renameWorkspace)).toBeDefined()
+  })
+
+  it('closes an open shared session menu before opening a local menu', async () => {
+    const { services } = mountBrowser()
+    await screen.findByText('repo')
+    const row = document.querySelector('[data-row-key="workspace:repo"]') as Element
+    await userEvent.click(rowButtons(row)[0] as HTMLElement)
+    expect(services.closeSessionMenu).toHaveBeenCalled()
+    expect(screen.queryByRole('menu', { hidden: true })).not.toBeNull()
+  })
+
+  it('closes its own menu before opening the shared session menu', async () => {
+    const { services } = mountBrowser()
+    await screen.findByText('named')
+    const row = document.querySelector('[data-row-key="workspace:repo"]') as Element
+    await userEvent.click(rowButtons(row)[0] as HTMLElement)
+    expect(screen.queryByRole('menu', { hidden: true })).not.toBeNull()
+    await userEvent.click(triggerOf('named') as HTMLElement)
+    expect(screen.queryByRole('menu', { hidden: true })).toBeNull()
+    expect(services.openSessionMenu).toHaveBeenCalledWith(
+      { sessionId: 'named', displayTitle: 'named' },
+      { x: expect.any(Number), y: expect.any(Number) },
+    )
+  })
+
+  it('closes its own menu when another surface opens a session menu', async () => {
+    const services = fakeServices()
+    let active: SessionId | null = null
+    const listeners = new Set<() => void>()
+    services.sessionMenuOn = vi.fn(() => active)
+    services.subscribeSessionMenu = vi.fn((listener: () => void) => {
+      listeners.add(listener)
+      return () => { listeners.delete(listener) }
+    })
+    services.openSessionMenu = vi.fn((target: { sessionId: string; displayTitle: string }) => {
+      active = id(target.sessionId)
+      for (const listener of listeners) listener()
+    })
+    mountBrowser(services)
+    await screen.findByText('repo')
+    const row = document.querySelector('[data-row-key="workspace:repo"]') as Element
+    await userEvent.click(rowButtons(row)[0] as HTMLElement)
+    expect(screen.queryByRole('menu', { hidden: true })).not.toBeNull()
+    act(() => {
+      services.openSessionMenu({ sessionId: id('named'), displayTitle: 'named' }, { x: 1, y: 2 })
+    })
+    await waitFor(() => {
+      expect(screen.queryByRole('menu', { hidden: true })).toBeNull()
+    })
   })
 
   it('uses the shipped 0.4 Edit workspace dialog when uiWorkspace provides it', async () => {
