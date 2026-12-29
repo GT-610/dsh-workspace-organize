@@ -818,7 +818,7 @@ function mainSessionId(list) {
 */
 function sessionShown(row, id, main, archived, archivedFilter = "default") {
 	if (row === void 0) return false;
-	if (row.origin === "subagent") return false;
+	if (row.origin === "subagent" || row.origin === "side") return false;
 	if (row.blank && id !== main) return false;
 	switch (archivedFilter) {
 		case "default": return !archived.has(id);
@@ -1004,7 +1004,7 @@ function rowStatus(statuses, id, messages, runningFallback = false, runningSubag
 	}
 	if ((status?.running ?? runningFallback) === true) return { state: "ongoing" };
 	if (runningSubagents > 0) return { state: "ongoing" };
-	if (status?.completionUnread === true) return { state: "done" };
+	if (status?.completionUnread === true) return { state: status.completionFailed === true ? "error" : "done" };
 	return { state: "idle" };
 }
 /**
@@ -1027,7 +1027,8 @@ function groupRollUp(members, list, statuses, archived) {
 	let pending = 0;
 	for (const member of members) for (const id of member.sessionIds) {
 		if (archived.has(id)) continue;
-		if (list.byId[id]?.origin === "subagent") continue;
+		const origin = list.byId[id]?.origin;
+		if (origin === "subagent" || origin === "side") continue;
 		const status = statuses.get(id);
 		if (status?.pendingInteraction !== void 0) {
 			pending += 1;

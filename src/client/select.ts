@@ -26,13 +26,15 @@ export interface SessionStatusView {
   readonly pendingInteraction: { readonly kind: string } | undefined
   /** Whether an unobserved stop still needs acknowledgement. */
   readonly completionUnread: boolean
+  /** Whether an unread completion ended in an execution error. */
+  readonly completionFailed?: boolean
 }
 
 /** Current UI status indexed by Session identity, in either release's shape. */
 export type SessionStatusSnapshot = ReadonlyMap<SessionId, SessionStatusView>
 
 /** State a row's leading dot can be in, in the shipped primitive's vocabulary. */
-type RowState = 'idle' | 'warning' | 'ongoing' | 'done'
+type RowState = 'idle' | 'warning' | 'ongoing' | 'done' | 'error'
 
 /**
  * Archived-row visibility, in the shipped vocabulary: hide them, show them
@@ -98,7 +100,10 @@ export function sessionShown(
   archivedFilter: ArchivedFilter = 'default',
 ): boolean {
   if (row === undefined) return false
-  if (row.origin === 'subagent') return false
+  // Neither child Session has an independent row in the shipped browser: a
+  // subagent is represented by its parent, and a side-origin Session belongs
+  // to the surface that spawned it. Both rules come before every other one.
+  if (row.origin === 'subagent' || row.origin === 'side') return false
   if (row.blank && id !== main) return false
   switch (archivedFilter) {
     case 'default': return !archived.has(id)
@@ -373,7 +378,9 @@ export function rowStatus(
   }
   if ((status?.running ?? runningFallback) === true) return { state: 'ongoing' }
   if (runningSubagents > 0) return { state: 'ongoing' }
-  if (status?.completionUnread === true) return { state: 'done' }
+  if (status?.completionUnread === true) {
+    return { state: status.completionFailed === true ? 'error' : 'done' }
+  }
   return { state: 'idle' }
 }
 
@@ -411,9 +418,11 @@ export function groupRollUp(
   for (const member of members) {
     for (const id of member.sessionIds) {
       if (archived.has(id)) continue
-      // A spawned child is represented through its parent's running count;
-      // counting the child's own row as well would report the pair twice.
-      if (list.byId[id]?.origin === 'subagent') continue
+      // Child and side-origin Sessions have no row of their own. A spawned
+      // child is represented through its parent's running count; counting the
+      // child's own membership as well would report the pair twice.
+      const origin = list.byId[id]?.origin
+      if (origin === 'subagent' || origin === 'side') continue
       const status = statuses.get(id)
       if (status?.pendingInteraction !== undefined) {
         pending += 1

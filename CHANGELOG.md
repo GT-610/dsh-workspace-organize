@@ -6,7 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-_Nothing yet._
+### Fixed
+
+- Hide DSH 0.3 side-origin Sessions just like subagent Sessions, so they no
+  longer appear as independent rows or count toward a group's running total.
+- Show an unread failed completion with the shipped error dot instead of the
+  ordinary completed reminder, using DSH 0.3's `completionFailed` status.
 
 ## [0.6.1] - 2026-12-27
 

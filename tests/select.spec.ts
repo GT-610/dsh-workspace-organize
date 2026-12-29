@@ -124,6 +124,13 @@ describe('sessionShown', () => {
     expect(sessionShown(child, child.id, undefined, new Set([child.id]), 'only')).toBe(false)
   })
 
+  it('hides a side-origin session like a subagent child', () => {
+    const side = row('side', { origin: 'side', parentId: id('named') })
+    expect(sessionShown(side, side.id, undefined, new Set())).toBe(false)
+    expect(sessionShown(side, side.id, side.id, new Set(), 'show')).toBe(false)
+    expect(sessionShown(side, side.id, undefined, new Set([side.id]), 'only')).toBe(false)
+  })
+
   it('keeps the visible placeholder unless the view asks for archived rows alone', () => {
     // The shipped `sessionVisible` applies the archived filter last, so the
     // placeholder shows under `default` and `show` and drops out of `only` —
@@ -424,6 +431,14 @@ describe('groupRollUp', () => {
       .toEqual({ running: 1, pending: 0 })
   })
 
+  it('does not roll a hidden side-origin session into the group status', () => {
+    const side = row('side', { origin: 'side' })
+    const catalog = list([side])
+    const sideStatuses = statuses({ side: { running: true } })
+    expect(groupRollUp([workspace('g', ['side'])], catalog, sideStatuses, new Set()))
+      .toEqual({ running: 0, pending: 0 })
+  })
+
   it('falls back to the summary running flag and counts running subagents', () => {
     const parent = row('parent')
     const child = row('child', { parentId: id('parent') })
@@ -453,6 +468,15 @@ describe('rowStatus', () => {
     expect(rowStatus(snapshot, id('unread'), messages)).toEqual({ state: 'done' })
     expect(rowStatus(snapshot, id('quiet'), messages)).toEqual({ state: 'idle' })
     expect(rowStatus(snapshot, id('absent'), messages)).toEqual({ state: 'idle' })
+  })
+
+  it('renders an unread failed completion as an error instead of a done reminder', () => {
+    const snapshot = statuses({
+      failed: { completionUnread: true, completionFailed: true },
+      done: { completionUnread: true },
+    })
+    expect(rowStatus(snapshot, id('failed'), messages)).toEqual({ state: 'error' })
+    expect(rowStatus(snapshot, id('done'), messages)).toEqual({ state: 'done' })
   })
 
   it('falls back to the summary running flag while the unified status has no entry', () => {
