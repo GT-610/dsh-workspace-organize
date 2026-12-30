@@ -55,7 +55,6 @@ function fakeServices(): Services {
     startSession: vi.fn(),
     archiveSession: vi.fn().mockResolvedValue(undefined),
     unarchiveSession: vi.fn().mockResolvedValue(undefined),
-    renameWorkspace: vi.fn().mockResolvedValue(undefined),
     renameSession: vi.fn().mockResolvedValue(undefined),
     deleteWorkspace: vi.fn().mockResolvedValue(undefined),
     canAccessWorkspace: vi.fn(() => true),
@@ -66,7 +65,6 @@ function fakeServices(): Services {
     closeSessionMenu: vi.fn(),
     sessionMenuOn: vi.fn((): SessionId | null => null),
     subscribeSessionMenu: vi.fn(() => () => undefined),
-    hasWorkspaceEditor: vi.fn(() => false),
     editWorkspace: vi.fn(),
     pinSession: vi.fn().mockResolvedValue(undefined),
     unpinSession: vi.fn().mockResolvedValue(undefined),
@@ -240,7 +238,9 @@ describe('GroupedBrowser rows', () => {
 
   it('rolls member statuses up into the group row', async () => {
     const statuses: SessionStatusSnapshot = new Map([
-      [id('named'), { running: true, pendingInteraction: undefined, completionUnread: false }],
+      [id('named'), {
+        running: true, pendingInteraction: undefined, completionUnread: false, completionFailed: false,
+      }],
     ])
     const services = fakeServices()
     const current = sessionRow('blank-current', { blank: true, retainedBy: { mainView: 1 } as SessionSummary['retainedBy'] })
@@ -449,7 +449,6 @@ describe('GroupedBrowser session actions', () => {
 
   it('hides workspace verbs the peer may not run', async () => {
     const services = fakeServices()
-    services.hasWorkspaceEditor = vi.fn(() => true)
     mountBrowser(services, [], [
       'workspace/rename', 'workspace/archiveAllSessions', 'workspace/delete',
       'session/create',
@@ -713,7 +712,7 @@ describe('GroupedBrowser menus', () => {
     expect(menu.getAttribute('data-menu-contextual')).toBe('')
     // The row that owns the gesture takes the keyboard back when the card closes.
     expect(menu.getAttribute('data-menu-return-focus')).toBe('workspace:repo')
-    expect(within(menu).getByText(messages.renameWorkspace)).toBeDefined()
+    expect(within(menu).getByText(messages.editWorkspace)).toBeDefined()
   })
 
   it('closes an open shared session menu before opening a local menu', async () => {
@@ -765,20 +764,43 @@ describe('GroupedBrowser menus', () => {
     })
   })
 
-  it('uses the shipped 0.4 Edit workspace dialog when uiWorkspace provides it', async () => {
+  it('opens the shipped Edit workspace dialog from the workspace menu', async () => {
     const services = fakeServices()
-    services.hasWorkspaceEditor = vi.fn(() => true)
     mountBrowser(services)
     const row = (await screen.findByText('repo')).closest('[data-row-key]') as HTMLElement
     fireEvent.contextMenu(row, { clientX: 120, clientY: 240 })
     const menu = await screen.findByRole('menu', { hidden: true })
     expect(within(menu).getByText(messages.editWorkspace)).toBeDefined()
-    expect(within(menu).queryByText(messages.renameWorkspace)).toBeNull()
     await userEvent.click(within(menu).getByText(messages.editWorkspace))
     expect(services.editWorkspace).toHaveBeenCalledWith('repo')
-    // The shipped dialog owns the fields, saving, validation, and failure copy;
-    // the plugin must not open its own rename dialog on top of it.
+    // The shipped dialog owns the fields, saving, validation, and failure copy.
     expect(screen.queryByRole('dialog', { hidden: true })).toBeNull()
+  })
+
+  it('asks before retrying a workspace inside the installation directory', async () => {
+    const services = fakeServices()
+    const path = '/Applications/DSH/workspace'
+    services.pickDirectory = vi.fn().mockResolvedValue(path)
+    services.createWorkspace = vi.fn()
+      .mockRejectedValueOnce(Object.assign(new Error('withheld'), {
+        name: 'WorkspaceCreateError',
+        rpcError: { code: 'workspace/installation-directory', details: { path } },
+      }))
+      .mockResolvedValueOnce(workspaceView('inside', []))
+    mountBrowser(services)
+    await screen.findByText('Work')
+    await userEvent.click(screen.getByRole('button', { name: messages.addWorkspace }))
+    const dialog = await screen.findByRole('dialog', { hidden: true })
+    expect(within(dialog).getByText(messages.installationDirectoryTitle)).toBeDefined()
+    expect(within(dialog).getByText(messages.installationDirectoryBody)).toBeDefined()
+    expect(services.createWorkspace).toHaveBeenCalledWith({ path })
+    await userEvent.click(within(dialog).getByText(messages.installationDirectoryProceed))
+    await waitFor(() => {
+      expect(services.createWorkspace).toHaveBeenLastCalledWith({
+        path, acceptInstallationDirectory: true,
+      })
+    })
+    expect(services.startSession).toHaveBeenCalledWith('inside')
   })
 
   it('leaves a session row\'s menu to the shell instead of drawing one', async () => {
@@ -799,12 +821,12 @@ describe('GroupedBrowser menus', () => {
     expect(row).not.toBeNull()
     await userEvent.click(rowButtons(row as Element)[0] as HTMLElement)
     const menu = await screen.findByRole('menu', { hidden: true })
-    expect(within(menu).getByText(messages.renameWorkspace)).toBeDefined()
+    expect(within(menu).getByText(messages.editWorkspace)).toBeDefined()
     await userEvent.click(within(menu).getByText(messages.removeFromGroup))
     await waitFor(() => {
       expect(fetch).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ method: 'POST' }))
     })
-    expect(services.renameWorkspace).not.toHaveBeenCalled()
+    expect(services.editWorkspace).not.toHaveBeenCalled()
   })
 
   it('starts a session from the workspace menu', async () => {
@@ -1341,8 +1363,12 @@ describe('GroupedBrowser stop-and-archive consent', () => {
     const idle = sessionRow('idle')
     const repo = workspaceView('repo', ['run', 'idle', 'blank-current'])
     const statuses: SessionStatusSnapshot = new Map([
-      [id('run'), { running: true, pendingInteraction: undefined, completionUnread: false }],
-      [id('idle'), { running: false, pendingInteraction: undefined, completionUnread: false }],
+      [id('run'), {
+        running: true, pendingInteraction: undefined, completionUnread: false, completionFailed: false,
+      }],
+      [id('idle'), {
+        running: false, pendingInteraction: undefined, completionUnread: false, completionFailed: false,
+      }],
     ])
     render(<GroupedBrowser {...propsFor([repo], [current, run, idle], services, statuses)} />)
     await screen.findByText('Work')

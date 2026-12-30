@@ -1,39 +1,38 @@
 /**
  * Point the development dependencies at one supported DSH release line.
  *
- * One source serves DSH 0.3 and 0.4; `package.json` pins the 0.3 line the
- * committed `dist/` is built with, and CI re-targets the sources at the 0.4
- * line before installing. Two surfaces change beyond the version numbers:
+ * One source serves DSH 0.4.0 and 0.4.1; `package.json` pins the 0.4.0 line
+ * the committed `dist/` is built with, and CI re-targets the sources at the
+ * 0.4.1 line before installing. Two surfaces change beyond the version numbers:
  *
- * - Cordis is versioned separately from DSH: 0.3.x ships 4.2 and 0.4.x ships
- *   Cordis 4.3, and the root copy must match the one the client
+ * - Cordis is versioned separately from DSH: 0.4.0 ships Cordis 4.3 and 0.4.1
+ *   ships 4.3.1-alpha.1. The root copy must match the one the client
  *   packages resolve or their `declare module '@deepseek-ai/cordis'`
  *   augmentations land elsewhere.
- * - React follows the shell: both lines run React 19, so the copy installed
- *   here is the runtime the matching shell actually provides.
+ * - React follows the shell: both lines run React 19.3.
  *
- * Usage: `node scripts/switch-dsh-version.mjs 0.4.0-rc.1 [--cordis '~4.3.0']`
+ * Usage: `node scripts/switch-dsh-version.mjs 0.4.1-alpha.1 [--cordis '~4.3.0']`
  *
  * Then run `pnpm install --no-frozen-lockfile`. Restoring is up to git:
  * `git checkout package.json pnpm-lock.yaml`.
  */
 import { readFile, writeFile } from 'node:fs/promises'
 
-/** Cordis range each supported DSH minor line ships, keyed `major.minor`. */
-const CORDIS_BY_MINOR = {
-  '0.3': '~4.2.0',
-  '0.4': '~4.3.0',
+/** Cordis range each supported DSH release line ships, keyed `major.minor.patch`. */
+const CORDIS_BY_RELEASE = {
+  '0.4.0': '~4.3.0',
+  '0.4.1': '~4.3.1-alpha.1',
 }
 
-/** React line each supported DSH minor runs, keyed `major.minor`. */
-const REACT_BY_MINOR = {
-  '0.3': {
+/** React line each supported DSH release line runs, keyed `major.minor.patch`. */
+const REACT_BY_RELEASE = {
+  '0.4.0': {
     react: '^19.3.1',
     'react-dom': '^19.3.1',
     '@types/react': '~19.3.0',
     '@types/react-dom': '~19.3.0',
   },
-  '0.4': {
+  '0.4.1': {
     react: '^19.3.1',
     'react-dom': '^19.3.1',
     '@types/react': '~19.3.0',
@@ -45,14 +44,14 @@ const REACT_BY_MINOR = {
 const SDK_PREFIX = '@deepseek-ai/dsh-'
 
 /**
- * Parse the `major.minor` line of a release.
- * @param version - a semver string such as `0.4.0-rc.1`.
- * @returns its `major.minor` key.
+ * Parse the release line of a version.
+ * @param version - a semver string such as `0.4.1-alpha.1`.
+ * @returns its `major.minor.patch` key.
  */
 function line(version) {
-  const match = /^(\d+)\.(\d+)\.\d+/.exec(version)
+  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version)
   if (match === null) throw new Error(`not a semver release: ${version}`)
-  return `${match[1]}.${match[2]}`
+  return `${match[1]}.${match[2]}.${match[3]}`
 }
 
 const args = process.argv.slice(2)
@@ -61,16 +60,16 @@ if (target === undefined || target.startsWith('-')) {
   throw new Error('usage: node scripts/switch-dsh-version.mjs <dsh version> [--cordis <range>]')
 }
 const cordisFlag = args.indexOf('--cordis')
-const minor = line(target)
+const release = line(target)
 const cordis = cordisFlag === -1
-  ? CORDIS_BY_MINOR[minor]
+  ? CORDIS_BY_RELEASE[release]
   : args[cordisFlag + 1]
 if (cordis === undefined) {
-  throw new Error(`no Cordis mapping for DSH ${target}; pass --cordis <range> and add the line to CORDIS_BY_MINOR`)
+  throw new Error(`no Cordis mapping for DSH ${target}; pass --cordis <range> and add the line to CORDIS_BY_RELEASE`)
 }
-const react = REACT_BY_MINOR[minor]
+const react = REACT_BY_RELEASE[release]
 if (react === undefined) {
-  throw new Error(`no React mapping for DSH ${target}; add the line to REACT_BY_MINOR`)
+  throw new Error(`no React mapping for DSH ${target}; add the line to REACT_BY_RELEASE`)
 }
 
 const manifest = JSON.parse(await readFile('package.json', 'utf8'))

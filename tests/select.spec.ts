@@ -22,8 +22,8 @@ import {
   visibleSessionIds,
   type ArchivedFilter,
   type SessionSelection,
+  type SessionStatus,
   type SessionStatusSnapshot,
-  type SessionStatusView as SessionStatus,
 } from '../src/client/select.ts'
 
 const id = (value: string): SessionId => value as SessionId
@@ -83,6 +83,7 @@ function statuses(entries: Readonly<Record<string, Partial<SessionStatus>>>): Se
       running: undefined,
       pendingInteraction: undefined,
       completionUnread: false,
+      completionFailed: false,
       ...value,
     } as SessionStatus)
   }

@@ -49,17 +49,7 @@ export interface Services {
   archiveSession: (sessionId: SessionId, options?: { stopActivity?: boolean }) => Promise<void>
   /** Remove a Session from the registry-global archived set. */
   unarchiveSession: (sessionId: SessionId) => Promise<void>
-  /** Rename a Workspace on the Host. */
-  renameWorkspace: (workspaceId: WorkspaceId, title: string) => Promise<void>
-  /**
-   * Whether the running ui-workspace exposes its 0.4 "Edit workspace" dialog.
-   *
-   * The dialog owns both the title and the workspace's folders. The plugin
-   * only opens it so every edit follows the shell's own validation, save, and
-   * notice path.
-   */
-  hasWorkspaceEditor: () => boolean
-  /** Open the DSH 0.4+ Edit workspace dialog for one Workspace. */
+  /** Open the shipped Edit workspace dialog for one Workspace. */
   editWorkspace: (workspaceId: WorkspaceId) => void
   /** Rename a Session through its own controller binding. */
   renameSession: (sessionId: SessionId, title: string) => Promise<void>
@@ -70,7 +60,7 @@ export interface Services {
   /** Check one Session-resource action against the current peer's access. */
   canAccessSession: (sessionId: SessionId, action: 'workspace/archiveSession') => boolean
   /** Adopt a picked host directory as a Workspace. */
-  createWorkspace: (input: { path: string }) => Promise<WorkspaceView>
+  createWorkspace: (input: { path: string; acceptInstallationDirectory?: boolean }) => Promise<WorkspaceView>
   /** Ask the environment for a directory, or `null` when it has no picker. */
   pickDirectory: () => Promise<string | null>
   /**

@@ -6,21 +6,35 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Supported DSH is now `>=0.4.0-rc.2 <0.5.0-0`: the 0.3 line and its
+  compatibility fallbacks are gone, the dev dependencies, lockfile, and
+  committed `dist/` pin `0.4.0-rc.2`, and the compat CI target is
+  `0.4.1-alpha.1`.
+- `pnpm switch:dsh` now maps by `major.minor.patch` instead of
+  `major.minor`, because `0.4.0` ships Cordis `~4.3.0` while `0.4.1` ships
+  `~4.3.1-alpha.1`. The optional Cordis peer range covers both.
+- `pnpm-workspace.yaml` admits the `0.4.0-rc.2` and `0.4.1-alpha.1` package
+  pins through pnpm's release-age gate.
+
 ### Added
 
 - The workspace row menu now archives every live Session of that workspace,
   with the same stop-and-archive confirmation the group action uses.
-- When the shell provides DSH 0.4's `uiWorkspace.editProject`, the workspace
-  menu opens the shipped **Edit workspace…** dialog for the name, folders, and
-  main folder. DSH 0.3 keeps the plugin's own rename dialog.
+- The workspace menu opens the shipped **Edit workspace…** dialog (through
+  `uiWorkspace.editProject`) for the name, folders, and main folder.
+- Adding a folder inside the DSH installation directory now asks for
+  confirmation, then retries with DSH 0.4.1's `acceptInstallationDirectory`
+  flag instead of failing with only a console warning.
 
 ### Fixed
 
-- Hide DSH 0.3 side-origin Sessions just like subagent Sessions, so they no
-  longer appear as independent rows or count toward a group's running total.
+- Hide side-origin Sessions just like subagent Sessions, so they no longer
+  appear as independent rows or count toward a group's running total.
 - Show an unread failed completion with the shipped error dot instead of the
-  ordinary completed reminder, using DSH 0.3's `completionFailed` status.
-- Match the shipped workspace-row access gates: rename/edit, New Session,
+  ordinary completed reminder, using the unified status's `completionFailed`.
+- Match the shipped workspace-row access gates: edit, New Session,
   archive-all, and delete now follow the peer's workspace and session
   permissions.
 - Give each visible Session status dot an accessible name, matching the

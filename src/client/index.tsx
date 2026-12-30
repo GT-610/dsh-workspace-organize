@@ -22,8 +22,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
-// `useSessionStatus` moved from ui-session to ui-session-status in 0.3.0. Both
-// imports are type-only; the 0.2.2 build shims the second one in `types/`.
+// Loads the `useSessionStatus` standard-hook augmentation.
 import type {} from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
@@ -67,16 +66,6 @@ class CrashReporter extends Component<{ children: ReactNode }, { error: Error | 
  */
 function unavailable(operation: string): void {
   console.warn(`workspace-organize: uiWorkspace is unavailable; ${operation} is a no-op`)
-}
-
-/**
- * The part of the 0.4 uiWorkspace service this plugin adds over 0.3.
- *
- * Kept structural so the same source compiles against the 0.3 packages, whose
- * service predates Edit workspace and has no `editProject` member.
- */
-interface WorkspaceEditorFace {
-  editProject?: (workspaceId: WorkspaceId) => void
 }
 
 /** One access answer from the shell's shared access service. */
@@ -128,17 +117,6 @@ function createServices(ctx: Context): Services {
     return service
   }
   /**
-   * The optional 0.4 edit-dialog face of uiWorkspace.
-   *
-   * Read at call time, not cached, for the same reason as the other services:
-   * the shell can replace its service while this plugin stays mounted.
-   * @returns the face when this shell implements Edit workspace.
-   */
-  const workspaceEditor = (): WorkspaceEditorFace | undefined => {
-    const service = ctx.get('uiWorkspace') as (WorkspaceEditorFace | undefined)
-    return typeof service?.editProject === 'function' ? service : undefined
-  }
-  /**
    * Read one resource access answer from the same service the shipped rows and
    * context-menu providers use. A missing service fails closed.
    */
@@ -177,16 +155,13 @@ function createServices(ctx: Context): Services {
     unarchiveSession: async (sessionId: SessionId) => {
       await uiWorkspace().unarchiveSession(sessionId)
     },
-    renameWorkspace: (workspaceId: WorkspaceId, title: string) =>
-      workspaces().rename(workspaceId, title).then(() => undefined),
-    hasWorkspaceEditor: () => workspaceEditor() !== undefined,
     editWorkspace: (workspaceId: WorkspaceId) => {
-      const editor = workspaceEditor()
-      if (editor?.editProject === undefined) {
+      const ui = ctx.get('uiWorkspace')
+      if (ui === undefined) {
         unavailable('editWorkspace')
         return
       }
-      editor.editProject(workspaceId)
+      ui.editProject(workspaceId)
     },
     renameSession: async (sessionId: SessionId, title: string) => {
       // The shipped rename route: the session controller lends a reference whose

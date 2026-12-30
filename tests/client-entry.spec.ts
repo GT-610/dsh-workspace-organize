@@ -111,23 +111,14 @@ describe('client entry', () => {
     expect(warnings.join('\n')).toContain('pickDirectory is a no-op')
   })
 
-  it('reports a Workspace rename as settled once the official one is', async () => {
-    const rename = vi.fn().mockResolvedValue(undefined)
-    const { captured } = mountClient({ workspaces: { rename } })
-    await expect(servicesOf(captured).renameWorkspace('w1' as never, 'New')).resolves.toBeUndefined()
-    expect(rename).toHaveBeenCalledWith('w1', 'New')
-  })
-
-  it('uses the 0.4 workspace editor only when the running service provides one', () => {
+  it('opens the workspace editor through the running uiWorkspace service', () => {
     const editProject = vi.fn()
-    const withEditor = servicesOf(mountClient({ uiWorkspace: { editProject } }).captured)
-    expect(withEditor.hasWorkspaceEditor()).toBe(true)
-    withEditor.editWorkspace('w1' as never)
+    const services = servicesOf(mountClient({ uiWorkspace: { editProject } }).captured)
+    services.editWorkspace('w1' as never)
     expect(editProject).toHaveBeenCalledWith('w1')
 
     const { captured, warnings } = mountClient()
     const fallback = servicesOf(captured)
-    expect(fallback.hasWorkspaceEditor()).toBe(false)
     expect(() => fallback.editWorkspace('w1' as never)).not.toThrow()
     expect(warnings.join('\n')).toContain('uiWorkspace is unavailable; editWorkspace is a no-op')
   })

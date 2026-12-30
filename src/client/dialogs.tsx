@@ -23,7 +23,6 @@ export interface ArchiveRefusedSession {
 export type Dialog =
   | { kind: 'createGroup' }
   | { kind: 'renameGroup'; groupId: string; current: string }
-  | { kind: 'renameWorkspace'; workspaceId: WorkspaceId; current: string }
   | { kind: 'renameSession'; sessionId: SessionId; current: string }
   | {
     kind: 'archiveGroup'
@@ -54,6 +53,7 @@ export type Dialog =
   | { kind: 'deleteWorkspace'; workspaceId: WorkspaceId }
   | { kind: 'archiveSession'; sessionId: SessionId; title: string; activity: readonly SessionActivity[] }
   | { kind: 'archiveRefused'; items: readonly ArchiveRefusedSession[] }
+  | { kind: 'confirmInstallationDirectory'; path: string }
 
 
 /**
@@ -80,7 +80,6 @@ function activityLine(activity: SessionActivity, messages: Messages): string {
 export function dialogKey(current: Dialog): string {
   switch (current.kind) {
     case 'renameGroup': return `rename-group:${current.groupId}`
-    case 'renameWorkspace': return `rename-workspace:${current.workspaceId}`
     case 'renameSession': return `rename-session:${current.sessionId}`
     case 'archiveGroup': return `archive-group:${current.groupId}`
     case 'archiveWorkspace': return `archive-workspace:${current.workspaceId}`
@@ -88,6 +87,7 @@ export function dialogKey(current: Dialog): string {
     case 'deleteWorkspace': return `delete-workspace:${current.workspaceId}`
     case 'archiveSession': return `archive-session:${current.sessionId}`
     case 'archiveRefused': return `archive-refused:${current.items.map(item => item.sessionId).join(',')}`
+    case 'confirmInstallationDirectory': return `installation-directory:${current.path}`
     default: return 'create-group'
   }
 }
@@ -174,7 +174,6 @@ export function DialogHost({ dialog, busy, messages, close, submit }: {
 function dialogNeedsName(dialog: Dialog): boolean {
   return dialog.kind === 'createGroup'
     || dialog.kind === 'renameGroup'
-    || dialog.kind === 'renameWorkspace'
     || dialog.kind === 'renameSession'
 }
 
@@ -201,7 +200,6 @@ function dialogNameLimit(dialog: Dialog): number | undefined {
 function currentName(dialog: Dialog): string {
   switch (dialog.kind) {
     case 'renameGroup':
-    case 'renameWorkspace':
     case 'renameSession':
       return dialog.current
     default:
@@ -214,7 +212,6 @@ function dialogTitle(dialog: Dialog, messages: Messages): string {
   switch (dialog.kind) {
     case 'createGroup': return messages.newGroup
     case 'renameGroup': return messages.renameGroup
-    case 'renameWorkspace': return messages.renameWorkspace
     case 'renameSession': return messages.renameSession
     case 'archiveGroup': return messages.archiveGroup
     case 'archiveWorkspace': return messages.archiveWorkspace
@@ -222,6 +219,7 @@ function dialogTitle(dialog: Dialog, messages: Messages): string {
     case 'deleteWorkspace': return messages.deleteWorkspace
     case 'archiveSession': return messages.archiveConfirmTitle
     case 'archiveRefused': return messages.archiveConfirmTitle
+    case 'confirmInstallationDirectory': return messages.installationDirectoryTitle
   }
 }
 
@@ -240,21 +238,20 @@ function dialogBody(dialog: Dialog, messages: Messages): string | undefined {
     case 'deleteWorkspace': return messages.deleteWorkspaceBody
     case 'archiveSession': return messages.archiveConfirmBody(dialog.title)
     case 'archiveRefused': return messages.archiveRefusedBody(dialog.items.length)
+    case 'confirmInstallationDirectory': return messages.installationDirectoryBody
     default: return undefined
   }
 }
 
 /** One dialog's primary-button label. */
 function dialogConfirmLabel(dialog: Dialog, messages: Messages): string {
-  return dialog.kind === 'archiveSession' || dialog.kind === 'archiveRefused'
-    ? messages.archiveConfirmAction
-    : messages.ok
+  if (dialog.kind === 'archiveSession' || dialog.kind === 'archiveRefused') return messages.archiveConfirmAction
+  return dialog.kind === 'confirmInstallationDirectory' ? messages.installationDirectoryProceed : messages.ok
 }
 
 /** One dialog's field label, doubling as its placeholder. */
 function dialogFieldLabel(dialog: Dialog, messages: Messages): string {
   switch (dialog.kind) {
-    case 'renameWorkspace': return messages.nameWorkspace
     case 'renameSession': return messages.nameSession
     default: return messages.nameGroup
   }

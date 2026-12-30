@@ -165,6 +165,22 @@ function activeSessionRefusal(error: unknown): readonly SessionActivity[] | unde
 }
 
 /**
+ * The Host refuses a directory inside its installation directory until the
+ * operator accepts that location. Return the reported path so the plugin can
+ * ask for that acceptance; any other error is not this case.
+ * @param error - the rejected Workspace create call.
+ * @returns the reported path, an empty string when the Host named none, or
+ *   `undefined` for every other failure.
+ */
+function installationDirectoryRefusal(error: unknown): string | undefined {
+  if (!(error instanceof Error)) return undefined
+  const rpc = (error as Error & {
+    rpcError?: { code?: string; details?: { path?: string } }
+  }).rpcError
+  return rpc?.code === 'workspace/installation-directory' ? rpc.details?.path ?? '' : undefined
+}
+
+/**
  * Disclosure key of the bucket for Sessions no Workspace accounts for.
  *
  * Deliberately outside the `g:` and `ws:` id spaces: the bucket has no id of its
@@ -973,14 +989,11 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
     // Workspace is in no group to be removed from.
     const grouped = groupedIds.has(workspace.workspaceId)
     const spec = (): MenuSpec => {
-      const workspaceEditorAvailable = services.hasWorkspaceEditor()
       const archiveTargets = contentOf(workspace.workspaceId)
       const archiveRunning = archiveTargets.filter(isRunning)
       const items: MenuItem[] = []
       if (access.edit) {
-        items.push(workspaceEditorAvailable
-          ? { id: 'edit', label: messages.editWorkspace, icon: <IconEditOutlineRegular /> }
-          : { id: 'rename', label: messages.renameWorkspace, icon: <IconEditOutlineRegular /> })
+        items.push({ id: 'edit', label: messages.editWorkspace, icon: <IconEditOutlineRegular /> })
       }
       if (access.create) {
         items.push({ id: 'newSession', label: messages.newSession, icon: <IconProjectAddOutlineRegular /> })
@@ -1009,9 +1022,7 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
       }
       const actions: Record<string, () => void> = {}
       if (access.edit) {
-        actions[workspaceEditorAvailable ? 'edit' : 'rename'] = workspaceEditorAvailable
-          ? () => services.editWorkspace(workspace.workspaceId)
-          : () => setDialog({ kind: 'renameWorkspace', workspaceId: workspace.workspaceId, current: label })
+        actions.edit = () => services.editWorkspace(workspace.workspaceId)
       }
       if (access.create) {
         actions.newSession = () => services.startSession(workspace.workspaceId)
@@ -1454,17 +1465,6 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
         setDialog(undefined)
         return
       }
-      case 'renameWorkspace': {
-        const trimmed = name.trim()
-        // An unchanged title is confirmed on purpose: the shipped dialog lets it
-        // pin an automatic title, so skipping it would keep that out of reach.
-        if (trimmed !== '') {
-          await services.renameWorkspace(current.workspaceId, trimmed)
-            .catch(error => console.warn('workspace-organize: rename failed', error))
-        }
-        setDialog(undefined)
-        return
-      }
       case 'renameSession': {
         const trimmed = name.trim()
         if (trimmed !== '') {
@@ -1490,6 +1490,10 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
       case 'archiveRefused':
         await confirmArchiveRefused(current.items)
         return
+      case 'confirmInstallationDirectory':
+        await adoptWorkspace(current.path, true)
+        setDialog(undefined)
+        return
       case 'deleteWorkspace': {
         await services.deleteWorkspace(current.workspaceId)
         setDialog(undefined)
@@ -1497,14 +1501,35 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
       }
     }
   }
+  /**
+   * Adopt a picked directory and open its Session. DSH 0.4.1 may withhold a
+   * directory inside the application installation directory; that refusal
+   * opens a confirmation, and only its acceptance retries with the flag.
+   * @param path - the picked directory.
+   * @param accepted - whether the operator already accepted that location.
+   */
+  const adoptWorkspace = async (path: string, accepted = false): Promise<void> => {
+    try {
+      const workspace = await services.createWorkspace(
+        accepted ? { path, acceptInstallationDirectory: true } : { path },
+      )
+      // The shipped flow opens its Session; leaving the operator on an empty
+      // new Workspace row is not the same action.
+      services.startSession(workspace.workspaceId)
+    } catch (error) {
+      const refusedPath = installationDirectoryRefusal(error)
+      if (refusedPath !== undefined && !accepted) {
+        setDialog({ kind: 'confirmInstallationDirectory', path: refusedPath || path })
+        return
+      }
+      throw error
+    }
+  }
+
   const addWorkspace = (): void => {
     void services.pickDirectory().then((path) => {
       if (path === null || path === '') return undefined
-      // The shipped flow adopts the directory and opens its Session; leaving
-      // the operator on an empty new Workspace row is not the same action.
-      return services.createWorkspace({ path }).then((workspace) => {
-        services.startSession(workspace.workspaceId)
-      })
+      return adoptWorkspace(path)
     }).catch(error => console.warn('workspace-organize: add workspace failed', error))
   }
 

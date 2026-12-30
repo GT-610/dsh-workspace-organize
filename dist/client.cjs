@@ -121,7 +121,6 @@ const EN_DICT = {
 	defaultWorkspace: "Default workspace",
 	workspaceMenu: "Workspace menu",
 	groupMenu: "Group menu",
-	renameWorkspace: "Rename workspace…",
 	editWorkspace: "Edit workspace…",
 	deleteWorkspace: "Delete workspace…",
 	renameSession: "Rename session…",
@@ -154,7 +153,6 @@ const EN_DICT = {
 	working: "Working…",
 	close: "Close",
 	nameGroup: "Group name",
-	nameWorkspace: "Workspace name",
 	nameSession: "Session name",
 	archiveGroupBody: "All {count} session(s) in this group will be archived. Workspaces stay.",
 	archiveWorkspaceBody: "All {count} session(s) in this workspace will be archived. The workspace stays.",
@@ -166,6 +164,9 @@ const EN_DICT = {
 	archiveConfirmAction: "Stop and archive",
 	archiveRefusedBody: "{count} session(s) were not archived because they still have active work. Stop that work and archive them?",
 	deleteGroupFailed: "{count} workspace(s) could not be deleted. The group kept them; try again.",
+	installationDirectoryTitle: "Consider another location for this workspace",
+	installationDirectoryBody: "The selected folder is inside the DSH installation directory. Updating DSH replaces the whole installation directory, so files saved here may be lost.",
+	installationDirectoryProceed: "Add anyway",
 	activityLabel: "Work that will be stopped",
 	activityTurn: "The turn in progress",
 	activitySubagent: "{count} running subagent(s)",
@@ -211,7 +212,6 @@ const ZH_DICT = {
 	defaultWorkspace: "默认工作区",
 	workspaceMenu: "工作区菜单",
 	groupMenu: "分组菜单",
-	renameWorkspace: "重命名工作区…",
 	editWorkspace: "编辑工作区…",
 	deleteWorkspace: "删除工作区…",
 	renameSession: "重命名会话…",
@@ -244,7 +244,6 @@ const ZH_DICT = {
 	working: "处理中…",
 	close: "关闭",
 	nameGroup: "分组名称",
-	nameWorkspace: "工作区名称",
 	nameSession: "会话名称",
 	archiveGroupBody: "该分组内共 {count} 个会话将被归档。工作区保留。",
 	archiveWorkspaceBody: "该工作区内共 {count} 个会话将被归档。工作区保留。",
@@ -256,6 +255,9 @@ const ZH_DICT = {
 	archiveConfirmAction: "停止并归档",
 	archiveRefusedBody: "{count} 个会话因仍有进行中的工作而未归档。停止这些工作并归档？",
 	deleteGroupFailed: "{count} 个工作区未能删除。已保留在分组中，请重试。",
+	installationDirectoryTitle: "建议在其他位置添加工作区",
+	installationDirectoryBody: "所选文件夹位于 DSH 安装目录内。更新 DSH 时会替换整个安装目录，保存在其中的文件可能会丢失。",
+	installationDirectoryProceed: "仍要添加",
 	activityLabel: "将被停止的工作",
 	activityTurn: "进行中的回合",
 	activitySubagent: "{count} 个子智能体运行中",
@@ -397,7 +399,6 @@ function activityLine(activity, messages) {
 function dialogKey(current) {
 	switch (current.kind) {
 		case "renameGroup": return `rename-group:${current.groupId}`;
-		case "renameWorkspace": return `rename-workspace:${current.workspaceId}`;
 		case "renameSession": return `rename-session:${current.sessionId}`;
 		case "archiveGroup": return `archive-group:${current.groupId}`;
 		case "archiveWorkspace": return `archive-workspace:${current.workspaceId}`;
@@ -405,6 +406,7 @@ function dialogKey(current) {
 		case "deleteWorkspace": return `delete-workspace:${current.workspaceId}`;
 		case "archiveSession": return `archive-session:${current.sessionId}`;
 		case "archiveRefused": return `archive-refused:${current.items.map((item) => item.sessionId).join(",")}`;
+		case "confirmInstallationDirectory": return `installation-directory:${current.path}`;
 		default: return "create-group";
 	}
 }
@@ -475,7 +477,7 @@ function DialogHost({ dialog, busy, messages, close, submit }) {
 }
 /** Whether one dialog edits a name. */
 function dialogNeedsName(dialog) {
-	return dialog.kind === "createGroup" || dialog.kind === "renameGroup" || dialog.kind === "renameWorkspace" || dialog.kind === "renameSession";
+	return dialog.kind === "createGroup" || dialog.kind === "renameGroup" || dialog.kind === "renameSession";
 }
 /**
 * The character cap of one dialog's name field, when the field has one.
@@ -497,7 +499,6 @@ function dialogNameLimit(dialog) {
 function currentName(dialog) {
 	switch (dialog.kind) {
 		case "renameGroup":
-		case "renameWorkspace":
 		case "renameSession": return dialog.current;
 		default: return "";
 	}
@@ -507,7 +508,6 @@ function dialogTitle(dialog, messages) {
 	switch (dialog.kind) {
 		case "createGroup": return messages.newGroup;
 		case "renameGroup": return messages.renameGroup;
-		case "renameWorkspace": return messages.renameWorkspace;
 		case "renameSession": return messages.renameSession;
 		case "archiveGroup": return messages.archiveGroup;
 		case "archiveWorkspace": return messages.archiveWorkspace;
@@ -515,6 +515,7 @@ function dialogTitle(dialog, messages) {
 		case "deleteWorkspace": return messages.deleteWorkspace;
 		case "archiveSession": return messages.archiveConfirmTitle;
 		case "archiveRefused": return messages.archiveConfirmTitle;
+		case "confirmInstallationDirectory": return messages.installationDirectoryTitle;
 	}
 }
 /** One dialog's supporting sentence. */
@@ -532,17 +533,18 @@ function dialogBody(dialog, messages) {
 		case "deleteWorkspace": return messages.deleteWorkspaceBody;
 		case "archiveSession": return messages.archiveConfirmBody(dialog.title);
 		case "archiveRefused": return messages.archiveRefusedBody(dialog.items.length);
+		case "confirmInstallationDirectory": return messages.installationDirectoryBody;
 		default: return;
 	}
 }
 /** One dialog's primary-button label. */
 function dialogConfirmLabel(dialog, messages) {
-	return dialog.kind === "archiveSession" || dialog.kind === "archiveRefused" ? messages.archiveConfirmAction : messages.ok;
+	if (dialog.kind === "archiveSession" || dialog.kind === "archiveRefused") return messages.archiveConfirmAction;
+	return dialog.kind === "confirmInstallationDirectory" ? messages.installationDirectoryProceed : messages.ok;
 }
 /** One dialog's field label, doubling as its placeholder. */
 function dialogFieldLabel(dialog, messages) {
 	switch (dialog.kind) {
-		case "renameWorkspace": return messages.nameWorkspace;
 		case "renameSession": return messages.nameSession;
 		default: return messages.nameGroup;
 	}
@@ -1412,6 +1414,19 @@ function activeSessionRefusal(error) {
 	return rpc?.code === "workspace/session-active" ? rpc.details?.activity ?? [] : void 0;
 }
 /**
+* The Host refuses a directory inside its installation directory until the
+* operator accepts that location. Return the reported path so the plugin can
+* ask for that acceptance; any other error is not this case.
+* @param error - the rejected Workspace create call.
+* @returns the reported path, an empty string when the Host named none, or
+*   `undefined` for every other failure.
+*/
+function installationDirectoryRefusal(error) {
+	if (!(error instanceof Error)) return void 0;
+	const rpc = error.rpcError;
+	return rpc?.code === "workspace/installation-directory" ? rpc.details?.path ?? "" : void 0;
+}
+/**
 * Disclosure key of the bucket for Sessions no Workspace accounts for.
 *
 * Deliberately outside the `g:` and `ws:` id spaces: the bucket has no id of its
@@ -2088,17 +2103,12 @@ function GroupedBrowser(props) {
 		const others = destinationsByWorkspace.get(workspace.workspaceId) ?? [];
 		const grouped = groupedIds.has(workspace.workspaceId);
 		const spec = () => {
-			const workspaceEditorAvailable = services.hasWorkspaceEditor();
 			const archiveTargets = contentOf(workspace.workspaceId);
 			const archiveRunning = archiveTargets.filter(isRunning);
 			const items = [];
-			if (access.edit) items.push(workspaceEditorAvailable ? {
+			if (access.edit) items.push({
 				id: "edit",
 				label: messages.editWorkspace,
-				icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconEditOutlineRegular, {})
-			} : {
-				id: "rename",
-				label: messages.renameWorkspace,
 				icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconEditOutlineRegular, {})
 			});
 			if (access.create) items.push({
@@ -2133,11 +2143,7 @@ function GroupedBrowser(props) {
 				danger: true
 			});
 			const actions = {};
-			if (access.edit) actions[workspaceEditorAvailable ? "edit" : "rename"] = workspaceEditorAvailable ? () => services.editWorkspace(workspace.workspaceId) : () => setDialog({
-				kind: "renameWorkspace",
-				workspaceId: workspace.workspaceId,
-				current: label
-			});
+			if (access.edit) actions.edit = () => services.editWorkspace(workspace.workspaceId);
 			if (access.create) actions.newSession = () => services.startSession(workspace.workspaceId);
 			if (access.archiveAll) actions.archiveSessions = () => setDialog({
 				kind: "archiveWorkspace",
@@ -2576,12 +2582,6 @@ function GroupedBrowser(props) {
 				setDialog(void 0);
 				return;
 			}
-			case "renameWorkspace": {
-				const trimmed = name.trim();
-				if (trimmed !== "") await services.renameWorkspace(current.workspaceId, trimmed).catch((error) => console.warn("workspace-organize: rename failed", error));
-				setDialog(void 0);
-				return;
-			}
 			case "renameSession": {
 				const trimmed = name.trim();
 				if (trimmed !== "") await services.renameSession(current.sessionId, trimmed).catch((error) => console.warn("workspace-organize: session rename failed", error));
@@ -2604,18 +2604,46 @@ function GroupedBrowser(props) {
 			case "archiveRefused":
 				await confirmArchiveRefused(current.items);
 				return;
+			case "confirmInstallationDirectory":
+				await adoptWorkspace(current.path, true);
+				setDialog(void 0);
+				return;
 			case "deleteWorkspace":
 				await services.deleteWorkspace(current.workspaceId);
 				setDialog(void 0);
 				return;
 		}
 	}
+	/**
+	* Adopt a picked directory and open its Session. DSH 0.4.1 may withhold a
+	* directory inside the application installation directory; that refusal
+	* opens a confirmation, and only its acceptance retries with the flag.
+	* @param path - the picked directory.
+	* @param accepted - whether the operator already accepted that location.
+	*/
+	const adoptWorkspace = async (path, accepted = false) => {
+		try {
+			const workspace = await services.createWorkspace(accepted ? {
+				path,
+				acceptInstallationDirectory: true
+			} : { path });
+			services.startSession(workspace.workspaceId);
+		} catch (error) {
+			const refusedPath = installationDirectoryRefusal(error);
+			if (refusedPath !== void 0 && !accepted) {
+				setDialog({
+					kind: "confirmInstallationDirectory",
+					path: refusedPath || path
+				});
+				return;
+			}
+			throw error;
+		}
+	};
 	const addWorkspace = () => {
 		services.pickDirectory().then((path) => {
 			if (path === null || path === "") return void 0;
-			return services.createWorkspace({ path }).then((workspace) => {
-				services.startSession(workspace.workspaceId);
-			});
+			return adoptWorkspace(path);
 		}).catch((error) => console.warn("workspace-organize: add workspace failed", error));
 	};
 	/** Pin every node open or shut, overwriting earlier per-node choices. */
@@ -3037,17 +3065,6 @@ function createServices(ctx) {
 		return service;
 	};
 	/**
-	* The optional 0.4 edit-dialog face of uiWorkspace.
-	*
-	* Read at call time, not cached, for the same reason as the other services:
-	* the shell can replace its service while this plugin stays mounted.
-	* @returns the face when this shell implements Edit workspace.
-	*/
-	const workspaceEditor = () => {
-		const service = ctx.get("uiWorkspace");
-		return typeof service?.editProject === "function" ? service : void 0;
-	};
-	/**
 	* Read one resource access answer from the same service the shipped rows and
 	* context-menu providers use. A missing service fails closed.
 	*/
@@ -3088,15 +3105,13 @@ function createServices(ctx) {
 		unarchiveSession: async (sessionId) => {
 			await uiWorkspace().unarchiveSession(sessionId);
 		},
-		renameWorkspace: (workspaceId, title) => workspaces().rename(workspaceId, title).then(() => void 0),
-		hasWorkspaceEditor: () => workspaceEditor() !== void 0,
 		editWorkspace: (workspaceId) => {
-			const editor = workspaceEditor();
-			if (editor?.editProject === void 0) {
+			const ui = ctx.get("uiWorkspace");
+			if (ui === void 0) {
 				unavailable("editWorkspace");
 				return;
 			}
-			editor.editProject(workspaceId);
+			ui.editProject(workspaceId);
 		},
 		renameSession: async (sessionId, title) => {
 			const sessions = ctx.get("sessions");
