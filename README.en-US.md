@@ -20,7 +20,7 @@ A DSH plugin that groups sidebar workspaces into named groups and browses them a
 
 ## Install
 
-Requires DSH `0.4.0-rc.2` or `0.4.1-alpha.1`; earlier releases are not supported, and `0.5.0` and later are unverified. Building and testing need Node.js `>= 22.19.0`.
+Requires DSH `0.4.0-rc.1` or `0.4.1-alpha.1` (the 0.4 line starts at `0.4.0-rc.1`); earlier releases are not supported, and `0.5.0` and later are unverified. Building and testing need Node.js `>= 22.19.0`.
 
 Install from npm:
 
@@ -73,9 +73,9 @@ Restart DSH afterwards. `dist/` is committed, so a git install needs no build-sc
 
 ## Compatibility
 
-- **Supported range.** `engines.dsh` is `>=0.4.0-rc.2 <0.5.0-0`: the current line is covered from its last RC (now `0.4.0-rc.2`, plus later 0.4 releases), and the next line up to its newest build (now `0.4.1-alpha.1`).
-- **Rolling forward.** Each new build of the next line becomes the compat CI target. Once that line has its last RC and the line after ships its alpha, raise the floor one line and drop the old line's compatibility shims. `next`-channel users get a full line of transition time, and `alpha`-channel upgraders never land on an unverified breaking change.
-- One `dist/` covers `0.4.0-rc.2` and `0.4.1-alpha.1`. In 0.4 a workspace owns an environment (one or more directories), and the workspace menu opens the shipped **Edit workspace…** dialog. `0.4.1-alpha.1` moves to Cordis `4.3.1-alpha.1`, while `0.4.0` uses Cordis 4.3.0. CI verifies both lines with the Cordis and React versions their shells supply.
+- **Supported range.** `engines.dsh` is `>=0.4.0-rc.1 <0.5.0-0`: the current line starts at `0.4.0-rc.1` (plus later 0.4 releases), and the next line is covered up to its newest build (now `0.4.1-alpha.1`). `0.4.0-rc.1` → `rc.2` only changes new-file permissions and the fork button, not any interface the plugin uses. The floor is deliberately moved back to `0.4.0-rc.1` so plugins that have not caught up with `rc.2` get a transition window; this is an intentional exception to starting at the last RC.
+- **Rolling forward.** Each new build of the next line becomes the compat CI target. Once that line has its last RC and the line after ships its alpha, raise the floor one line and drop the old line's compatibility shims. The `0.4.0-rc.1` floor is a one-off ecosystem-transition exception; later lines again start at their last RC. `next`-channel users get a full line of transition time, and `alpha`-channel upgraders never land on an unverified breaking change.
+- One `dist/` covers `0.4.0-rc.1`, `0.4.0-rc.2`, and `0.4.1-alpha.1`; dev dependencies, the lockfile, and the committed `dist/` stay pinned and built against the current latest, `0.4.0-rc.2`. In 0.4 a workspace owns an environment (one or more directories), and the workspace menu opens the shipped **Edit workspace…** dialog. `0.4.1-alpha.1` moves to Cordis `4.3.1-alpha.1`, while `0.4.0` uses Cordis 4.3.0. CI verifies the 0.4.0 second RC, `0.4.1-alpha.1`, and the `0.4.0-rc.1` floor, with the Cordis and React versions their shells supply.
 - DSH 0.4.1's `workspace-installation-directory` guard refuses directories inside the installation directory: the plugin explains the risk first, then retries with `acceptInstallationDirectory` only after confirmation.
 - Copy follows the DSH language setting; switching languages needs no reload.
 - Web half only; the desktop shell and a browser behave the same.

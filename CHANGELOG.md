@@ -8,10 +8,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- Supported DSH is now `>=0.4.0-rc.2 <0.5.0-0`: the 0.3 line and its
-  compatibility fallbacks are gone, the dev dependencies, lockfile, and
-  committed `dist/` pin `0.4.0-rc.2`, and the compat CI target is
-  `0.4.1-alpha.1`.
+- Supported DSH is now `>=0.4.0-rc.1 <0.5.0-0`: the 0.3 line and its
+  compatibility fallbacks are gone. Accepting `0.4.0-rc.1` is a deliberate
+  exception to the last-RC rule, giving plugins that have not caught up with
+  `0.4.0-rc.2` a transition window; the two releases differ only in file
+  permissions and the fork button. Dev dependencies, the lockfile, and the
+  committed `dist/` pin `0.4.0-rc.2`, the compat CI target is `0.4.1-alpha.1`,
+  and a separate CI job verifies the `0.4.0-rc.1` floor.
 - `pnpm switch:dsh` now maps by `major.minor.patch` instead of
   `major.minor`, because `0.4.0` ships Cordis `~4.3.0` while `0.4.1` ships
   `~4.3.1-alpha.1`. The optional Cordis peer range covers both.
