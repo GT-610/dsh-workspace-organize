@@ -2599,14 +2599,31 @@ function GroupedBrowser(props) {
 		setBusy(true);
 		try {
 			for (const item of items) try {
-				await services.archiveSession(item.sessionId, { stopActivity: true });
+				await services.archiveSession(item.sessionId);
 			} catch (error) {
 				const activity = activeSessionRefusal(error);
-				if (activity !== void 0) nextRefused.push({
-					...item,
-					activity
-				});
-				else nextFailures.push(archiveFailureOf(item.sessionId, error, item.title));
+				if (activity === void 0) {
+					nextFailures.push(archiveFailureOf(item.sessionId, error, item.title));
+					continue;
+				}
+				const shown = new Set(item.activity.map((part) => part.kind));
+				if (activity.length === 0 ? item.activity.length > 0 : activity.some((part) => !shown.has(part.kind))) {
+					nextRefused.push({
+						...item,
+						activity
+					});
+					continue;
+				}
+				try {
+					await services.archiveSession(item.sessionId, { stopActivity: true });
+				} catch (stopError) {
+					const nextActivity = activeSessionRefusal(stopError);
+					if (nextActivity !== void 0) nextRefused.push({
+						...item,
+						activity: nextActivity
+					});
+					else nextFailures.push(archiveFailureOf(item.sessionId, stopError, item.title));
+				}
 			}
 			for (const failure of failures) try {
 				await services.archiveSession(failure.sessionId);

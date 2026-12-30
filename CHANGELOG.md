@@ -64,6 +64,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   dialog had disclosed: a running turn and counted subagents. Extra Host
   activity families, such as a newly reported background job or scheduled
   reminder, are listed and confirmed again before being stopped.
+- A confirmed stop now probes the ordinary archive call first. If the Host
+  reports a new activity family, or omits a previously listed one, that Session
+  returns to the confirmation dialog instead of sending `stopActivity` with an
+  outdated scope.
 
 ## [0.6.1] - 2026-12-27
 

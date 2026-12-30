@@ -1462,13 +1462,32 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
     try {
       for (const item of items) {
         try {
-          await services.archiveSession(item.sessionId, { stopActivity: true })
+          // Probe without stopping first: another activity family may have
+          // appeared since the dialog listed this Session.
+          await services.archiveSession(item.sessionId)
         } catch (error) {
           const activity = activeSessionRefusal(error)
-          if (activity !== undefined) {
-            nextRefused.push({ ...item, activity })
-          } else {
+          if (activity === undefined) {
             nextFailures.push(archiveFailureOf(item.sessionId, error, item.title))
+            continue
+          }
+          const shown = new Set(item.activity.map(part => part.kind))
+          const needsConfirm = activity.length === 0
+            ? item.activity.length > 0
+            : activity.some(part => !shown.has(part.kind))
+          if (needsConfirm) {
+            nextRefused.push({ ...item, activity })
+            continue
+          }
+          try {
+            await services.archiveSession(item.sessionId, { stopActivity: true })
+          } catch (stopError) {
+            const nextActivity = activeSessionRefusal(stopError)
+            if (nextActivity !== undefined) {
+              nextRefused.push({ ...item, activity: nextActivity })
+            } else {
+              nextFailures.push(archiveFailureOf(item.sessionId, stopError, item.title))
+            }
           }
         }
       }

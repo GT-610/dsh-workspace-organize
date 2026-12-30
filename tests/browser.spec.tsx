@@ -1396,12 +1396,15 @@ describe('GroupedBrowser stop-and-archive consent', () => {
 
   it('asks again for background work the dialog did not know was running', async () => {
     const services = fakeServices()
-    services.archiveSession = vi.fn()
-      .mockRejectedValueOnce(archiveRefusal('named', [
-        { kind: 'job', items: [1] },
-        { kind: 'schedule', items: [1, 2] },
-      ]))
-      .mockResolvedValue(undefined)
+    const activity = [
+      { kind: 'job', items: [1] },
+      { kind: 'schedule', items: [1, 2] },
+    ]
+    services.archiveSession = vi.fn((sessionId: string, options?: { stopActivity?: boolean }) => (
+      sessionId === 'named' && options?.stopActivity !== true
+        ? Promise.reject(archiveRefusal('named', activity))
+        : Promise.resolve()
+    ))
     const current = sessionRow('blank-current', {
       blank: true,
       retainedBy: { mainView: 1 } as SessionSummary['retainedBy'],
@@ -1424,8 +1427,9 @@ describe('GroupedBrowser stop-and-archive consent', () => {
     expect(within(followDialog).getByText(messages.activitySchedule(2))).toBeDefined()
     await userEvent.click(within(followDialog).getByText(messages.archiveConfirmAction))
     await waitFor(() => {
-      expect(services.archiveSession).toHaveBeenNthCalledWith(2, 'named', { stopActivity: true })
+      expect(services.archiveSession).toHaveBeenLastCalledWith('named', { stopActivity: true })
     })
+    expect(services.archiveSession).toHaveBeenCalledTimes(3)
   })
 
   it('asks again when a running session reports new background work', async () => {
@@ -1435,12 +1439,12 @@ describe('GroupedBrowser stop-and-archive consent', () => {
       blank: true,
       retainedBy: { mainView: 1 } as SessionSummary['retainedBy'],
     })
-    services.archiveSession = vi.fn()
-      .mockRejectedValueOnce(archiveRefusal('run', [
-        { kind: 'turn' },
-        { kind: 'job', items: [1] },
-      ]))
-      .mockResolvedValue(undefined)
+    const activity = [{ kind: 'turn' }, { kind: 'job', items: [1] }]
+    services.archiveSession = vi.fn((sessionId: string, options?: { stopActivity?: boolean }) => (
+      sessionId === 'run' && options?.stopActivity !== true
+        ? Promise.reject(archiveRefusal('run', activity))
+        : Promise.resolve()
+    ))
     const statuses: SessionStatusSnapshot = new Map([
       [id('run'), {
         running: true, pendingInteraction: undefined, completionUnread: false, completionFailed: false,
@@ -1463,7 +1467,76 @@ describe('GroupedBrowser stop-and-archive consent', () => {
     expect(services.archiveSession).not.toHaveBeenCalledWith('run', { stopActivity: true })
     await userEvent.click(within(followDialog).getByText(messages.archiveConfirmAction))
     await waitFor(() => {
-      expect(services.archiveSession).toHaveBeenCalledWith('run', { stopActivity: true })
+      expect(services.archiveSession).toHaveBeenLastCalledWith('run', { stopActivity: true })
+    })
+  })
+
+  it('asks again when a confirmed refusal now reports a schedule', async () => {
+    const services = fakeServices()
+    const named = sessionRow('named')
+    const current = sessionRow('blank-current', {
+      blank: true,
+      retainedBy: { mainView: 1 } as SessionSummary['retainedBy'],
+    })
+    let noStopCalls = 0
+    services.archiveSession = vi.fn((sessionId: string, options?: { stopActivity?: boolean }) => {
+      if (sessionId !== 'named' || options?.stopActivity === true) return Promise.resolve()
+      noStopCalls += 1
+      return Promise.reject(archiveRefusal('named', noStopCalls === 1
+        ? [{ kind: 'job', items: [1] }]
+        : [{ kind: 'job', items: [1] }, { kind: 'schedule', items: [1] }]))
+    })
+    render(<GroupedBrowser {...propsFor(
+      [workspaceView('repo', ['named', 'blank-current'])], [current, named], services,
+    )} />)
+    await screen.findByText('repo')
+    const workspaceRow = document.querySelector('[data-row-key="workspace:repo"]') as Element
+    await userEvent.click(rowButtons(workspaceRow)[0] as HTMLElement)
+    const menu = await screen.findByRole('menu', { hidden: true })
+    await userEvent.click(within(menu).getByText(messages.archiveWorkspace))
+    const dialog = await screen.findByRole('dialog', { hidden: true })
+    await userEvent.click(within(dialog).getByText(messages.ok))
+    const followUp = await screen.findByText(messages.archiveRefusedBody(1))
+    await userEvent.click(within(followUp.closest('[role="dialog"]') as HTMLElement)
+      .getByText(messages.archiveConfirmAction))
+
+    expect(await screen.findByText(messages.activitySchedule(1))).toBeDefined()
+    expect(services.archiveSession).not.toHaveBeenCalledWith('named', { stopActivity: true })
+    const reconfirm = screen.getByRole('dialog', { hidden: true })
+    await userEvent.click(within(reconfirm).getByText(messages.archiveConfirmAction))
+    await waitFor(() => {
+      expect(services.archiveSession).toHaveBeenLastCalledWith('named', { stopActivity: true })
+    })
+    expect(noStopCalls).toBe(3)
+  })
+
+  it('sends stop after an empty activity refusal is confirmed', async () => {
+    const services = fakeServices()
+    const named = sessionRow('named')
+    const current = sessionRow('blank-current', {
+      blank: true,
+      retainedBy: { mainView: 1 } as SessionSummary['retainedBy'],
+    })
+    services.archiveSession = vi.fn((sessionId: string, options?: { stopActivity?: boolean }) => (
+      sessionId === 'named' && options?.stopActivity !== true
+        ? Promise.reject(archiveRefusal('named', []))
+        : Promise.resolve()
+    ))
+    render(<GroupedBrowser {...propsFor(
+      [workspaceView('repo', ['named', 'blank-current'])], [current, named], services,
+    )} />)
+    await screen.findByText('repo')
+    const workspaceRow = document.querySelector('[data-row-key="workspace:repo"]') as Element
+    await userEvent.click(rowButtons(workspaceRow)[0] as HTMLElement)
+    const menu = await screen.findByRole('menu', { hidden: true })
+    await userEvent.click(within(menu).getByText(messages.archiveWorkspace))
+    const dialog = await screen.findByRole('dialog', { hidden: true })
+    await userEvent.click(within(dialog).getByText(messages.ok))
+    const followUp = await screen.findByText(messages.archiveRefusedBody(1))
+    await userEvent.click(within(followUp.closest('[role="dialog"]') as HTMLElement)
+      .getByText(messages.archiveConfirmAction))
+    await waitFor(() => {
+      expect(services.archiveSession).toHaveBeenLastCalledWith('named', { stopActivity: true })
     })
   })
 
@@ -1552,14 +1625,14 @@ describe('GroupedBrowser stop-and-archive consent', () => {
     // A retry never reuses the old stop approval: it calls the ordinary archive
     // action again and a new refusal must be confirmed once more.
     await waitFor(() => {
-      expect(archiveSession).toHaveBeenCalledTimes(4)
+      expect(archiveSession).toHaveBeenCalledTimes(5)
       expect(archiveSession).toHaveBeenLastCalledWith('named')
     })
     const reconfirm = await screen.findByText(messages.archiveRefusedBody(1))
     await userEvent.click(within(reconfirm.closest('[role="dialog"]') as HTMLElement)
       .getByText(messages.archiveConfirmAction))
     await waitFor(() => {
-      expect(archiveSession).toHaveBeenCalledTimes(5)
+      expect(archiveSession).toHaveBeenCalledTimes(7)
       expect(archiveSession).toHaveBeenLastCalledWith('named', { stopActivity: true })
     })
     // The Session that succeeded is not archived again.
