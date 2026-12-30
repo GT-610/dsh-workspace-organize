@@ -49,24 +49,26 @@ function workspaceView(title: string, members: readonly string[]): WorkspaceView
 }
 
 /** The operations a mounted browser should reach, recorded per call. */
-function fakeServices() {
+function fakeServices(): Services {
   return {
     openSession: vi.fn(),
     startSession: vi.fn(),
     archiveSession: vi.fn().mockResolvedValue(undefined),
     unarchiveSession: vi.fn().mockResolvedValue(undefined),
-    renameWorkspace: vi.fn().mockResolvedValue(undefined),
     renameSession: vi.fn().mockResolvedValue(undefined),
     deleteWorkspace: vi.fn().mockResolvedValue(undefined),
+    canAccessWorkspace: vi.fn(() => true),
+    canAccessSession: vi.fn(() => true),
     createWorkspace: vi.fn().mockResolvedValue(undefined),
     pickDirectory: vi.fn().mockResolvedValue(null),
     openSessionMenu: vi.fn(),
     closeSessionMenu: vi.fn(),
     sessionMenuOn: vi.fn((): SessionId | null => null),
     subscribeSessionMenu: vi.fn(() => () => undefined),
+    editWorkspace: vi.fn(),
     pinSession: vi.fn().mockResolvedValue(undefined),
     unpinSession: vi.fn().mockResolvedValue(undefined),
-  } satisfies Services
+  }
 }
 
 /** One target the browser handed the shell's shared-menu trigger during render. */
@@ -130,6 +132,10 @@ function propsFor(
     // the real seat is one, so a conditional call would break the row's hook
     // order instead of passing silently.
     useSessionAccess: (_sessionId: string, action: string): boolean => {
+      useState(0)
+      return !denied.includes(action)
+    },
+    useWorkspaceAccess: (_workspaceId: string, action: string): boolean => {
       useState(0)
       return !denied.includes(action)
     },
@@ -232,7 +238,9 @@ describe('GroupedBrowser rows', () => {
 
   it('rolls member statuses up into the group row', async () => {
     const statuses: SessionStatusSnapshot = new Map([
-      [id('named'), { running: true, pendingInteraction: undefined, completionUnread: false }],
+      [id('named'), {
+        running: true, pendingInteraction: undefined, completionUnread: false, completionFailed: false,
+      }],
     ])
     const services = fakeServices()
     const current = sessionRow('blank-current', { blank: true, retainedBy: { mainView: 1 } as SessionSummary['retainedBy'] })
@@ -259,6 +267,55 @@ describe('GroupedBrowser rows', () => {
     render(<GroupedBrowser {...propsFor([repo], [current, named, child], fakeServices())} />)
     await screen.findByText('named')
     expect(document.querySelector('[data-row-key="session:spawned"]')).toBeNull()
+  })
+
+  it('leaves a side-origin session out of the sidebar', async () => {
+    const current = sessionRow('blank-current', {
+      blank: true,
+      retainedBy: { mainView: 1 } as SessionSummary['retainedBy'],
+    })
+    const named = sessionRow('named')
+    const side = sessionRow('side', { origin: 'side', parentId: id('named') })
+    const repo = workspaceView('repo', ['named', 'side', 'blank-current'])
+    render(<GroupedBrowser {...propsFor([repo], [current, named, side], fakeServices())} />)
+    await screen.findByText('named')
+    expect(document.querySelector('[data-row-key="session:side"]')).toBeNull()
+  })
+
+  it('paints an unread failed completion with the error dot', async () => {
+    const current = sessionRow('blank-current', {
+      blank: true,
+      retainedBy: { mainView: 1 } as SessionSummary['retainedBy'],
+    })
+    const named = sessionRow('named')
+    const repo = workspaceView('repo', ['named', 'blank-current'])
+    const statuses: SessionStatusSnapshot = new Map([
+      [id('named'), {
+        running: false,
+        pendingInteraction: undefined,
+        completionUnread: true,
+        completionFailed: true,
+      }],
+    ])
+    render(<GroupedBrowser {...propsFor([repo], [current, named], fakeServices(), statuses)} />)
+    await screen.findByText('named')
+    const row = document.querySelector('[data-row-key="session:named"]')
+    expect(row?.querySelector('[data-state-dot="error"]')).not.toBeNull()
+    expect(row?.querySelector('.dwo-visually-hidden')?.textContent).toBe(messages.statusFailed)
+  })
+
+  it('selects the visible parent row when the main view holds a side session', async () => {
+    const parent = sessionRow('parent')
+    const side = sessionRow('side', {
+      origin: 'side',
+      parentId: id('parent'),
+      retainedBy: { mainView: 1 } as SessionSummary['retainedBy'],
+    })
+    const repo = workspaceView('repo', ['parent', 'side'])
+    render(<GroupedBrowser {...propsFor([repo], [parent, side], fakeServices())} />)
+    await screen.findByText('parent')
+    expect(document.querySelector('[data-row-key="session:side"]')).toBeNull()
+    expect(document.querySelector('[data-row-key="session:parent"]')?.getAttribute('aria-selected')).toBe('true')
   })
 })
 
@@ -388,6 +445,24 @@ describe('GroupedBrowser session actions', () => {
     expect(buttonOf('named', messages.archiveSession)).toBeNull()
     // The menu is still offered: its rows gate themselves.
     expect(triggerOf('named')).not.toBeNull()
+  })
+
+  it('hides workspace verbs the peer may not run', async () => {
+    const services = fakeServices()
+    mountBrowser(services, [], [
+      'workspace/rename', 'workspace/archiveAllSessions', 'workspace/delete',
+      'session/create',
+    ])
+    await screen.findByText('repo')
+    const row = document.querySelector('[data-row-key="workspace:repo"]') as Element
+    await userEvent.click(rowButtons(row)[0] as HTMLElement)
+    const menu = await screen.findByRole('menu', { hidden: true })
+    expect(within(menu).queryByText(messages.editWorkspace)).toBeNull()
+    expect(within(menu).queryByText(messages.archiveWorkspace)).toBeNull()
+    expect(within(menu).queryByText(messages.deleteWorkspace)).toBeNull()
+    expect(within(menu).queryByText(messages.newSession)).toBeNull()
+    // Grouping is the plugin's own document and remains available.
+    expect(within(menu).getByText(messages.removeFromGroup)).toBeDefined()
   })
 })
 
@@ -637,7 +712,95 @@ describe('GroupedBrowser menus', () => {
     expect(menu.getAttribute('data-menu-contextual')).toBe('')
     // The row that owns the gesture takes the keyboard back when the card closes.
     expect(menu.getAttribute('data-menu-return-focus')).toBe('workspace:repo')
-    expect(within(menu).getByText(messages.renameWorkspace)).toBeDefined()
+    expect(within(menu).getByText(messages.editWorkspace)).toBeDefined()
+  })
+
+  it('closes an open shared session menu before opening a local menu', async () => {
+    const { services } = mountBrowser()
+    await screen.findByText('repo')
+    const row = document.querySelector('[data-row-key="workspace:repo"]') as Element
+    await userEvent.click(rowButtons(row)[0] as HTMLElement)
+    expect(services.closeSessionMenu).toHaveBeenCalled()
+    expect(screen.queryByRole('menu', { hidden: true })).not.toBeNull()
+  })
+
+  it('closes its own menu before opening the shared session menu', async () => {
+    const { services } = mountBrowser()
+    await screen.findByText('named')
+    const row = document.querySelector('[data-row-key="workspace:repo"]') as Element
+    await userEvent.click(rowButtons(row)[0] as HTMLElement)
+    expect(screen.queryByRole('menu', { hidden: true })).not.toBeNull()
+    await userEvent.click(triggerOf('named') as HTMLElement)
+    expect(screen.queryByRole('menu', { hidden: true })).toBeNull()
+    expect(services.openSessionMenu).toHaveBeenCalledWith(
+      { sessionId: 'named', displayTitle: 'named' },
+      { x: expect.any(Number), y: expect.any(Number) },
+    )
+  })
+
+  it('closes its own menu when another surface opens a session menu', async () => {
+    const services = fakeServices()
+    let active: SessionId | null = null
+    const listeners = new Set<() => void>()
+    services.sessionMenuOn = vi.fn(() => active)
+    services.subscribeSessionMenu = vi.fn((listener: () => void) => {
+      listeners.add(listener)
+      return () => { listeners.delete(listener) }
+    })
+    services.openSessionMenu = vi.fn((target: { sessionId: string; displayTitle: string }) => {
+      active = id(target.sessionId)
+      for (const listener of listeners) listener()
+    })
+    mountBrowser(services)
+    await screen.findByText('repo')
+    const row = document.querySelector('[data-row-key="workspace:repo"]') as Element
+    await userEvent.click(rowButtons(row)[0] as HTMLElement)
+    expect(screen.queryByRole('menu', { hidden: true })).not.toBeNull()
+    act(() => {
+      services.openSessionMenu({ sessionId: id('named'), displayTitle: 'named' }, { x: 1, y: 2 })
+    })
+    await waitFor(() => {
+      expect(screen.queryByRole('menu', { hidden: true })).toBeNull()
+    })
+  })
+
+  it('opens the shipped Edit workspace dialog from the workspace menu', async () => {
+    const services = fakeServices()
+    mountBrowser(services)
+    const row = (await screen.findByText('repo')).closest('[data-row-key]') as HTMLElement
+    fireEvent.contextMenu(row, { clientX: 120, clientY: 240 })
+    const menu = await screen.findByRole('menu', { hidden: true })
+    expect(within(menu).getByText(messages.editWorkspace)).toBeDefined()
+    await userEvent.click(within(menu).getByText(messages.editWorkspace))
+    expect(services.editWorkspace).toHaveBeenCalledWith('repo')
+    // The shipped dialog owns the fields, saving, validation, and failure copy.
+    expect(screen.queryByRole('dialog', { hidden: true })).toBeNull()
+  })
+
+  it('asks before retrying a workspace inside the installation directory', async () => {
+    const services = fakeServices()
+    const path = '/Applications/DSH/workspace'
+    services.pickDirectory = vi.fn().mockResolvedValue(path)
+    services.createWorkspace = vi.fn()
+      .mockRejectedValueOnce(Object.assign(new Error('withheld'), {
+        name: 'WorkspaceCreateError',
+        rpcError: { code: 'workspace/installation-directory', details: { path } },
+      }))
+      .mockResolvedValueOnce(workspaceView('inside', []))
+    mountBrowser(services)
+    await screen.findByText('Work')
+    await userEvent.click(screen.getByRole('button', { name: messages.addWorkspace }))
+    const dialog = await screen.findByRole('dialog', { hidden: true })
+    expect(within(dialog).getByText(messages.installationDirectoryTitle)).toBeDefined()
+    expect(within(dialog).getByText(messages.installationDirectoryBody)).toBeDefined()
+    expect(services.createWorkspace).toHaveBeenCalledWith({ path })
+    await userEvent.click(within(dialog).getByText(messages.installationDirectoryProceed))
+    await waitFor(() => {
+      expect(services.createWorkspace).toHaveBeenLastCalledWith({
+        path, acceptInstallationDirectory: true,
+      })
+    })
+    expect(services.startSession).toHaveBeenCalledWith('inside')
   })
 
   it('leaves a session row\'s menu to the shell instead of drawing one', async () => {
@@ -658,12 +821,12 @@ describe('GroupedBrowser menus', () => {
     expect(row).not.toBeNull()
     await userEvent.click(rowButtons(row as Element)[0] as HTMLElement)
     const menu = await screen.findByRole('menu', { hidden: true })
-    expect(within(menu).getByText(messages.renameWorkspace)).toBeDefined()
+    expect(within(menu).getByText(messages.editWorkspace)).toBeDefined()
     await userEvent.click(within(menu).getByText(messages.removeFromGroup))
     await waitFor(() => {
       expect(fetch).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ method: 'POST' }))
     })
-    expect(services.renameWorkspace).not.toHaveBeenCalled()
+    expect(services.editWorkspace).not.toHaveBeenCalled()
   })
 
   it('starts a session from the workspace menu', async () => {
@@ -740,6 +903,57 @@ describe('GroupedBrowser menus', () => {
       expect(stored['g:g1']).toBe(true)
       expect(stored['ws:repo']).toBe(false)
     })
+  })
+
+  it('hides group actions the peer may not run', async () => {
+    const services = fakeServices()
+    services.canAccessSession = vi.fn(() => false)
+    services.canAccessWorkspace = vi.fn(() => false)
+    mountBrowser(services)
+    await screen.findByText('Work')
+    const groupRow = document.querySelector('[data-row-key="group:g1"]') as Element
+    await userEvent.click(rowButtons(groupRow)[0] as HTMLElement)
+    const menu = await screen.findByRole('menu', { hidden: true })
+    expect(within(menu).queryByText(messages.archiveGroup)).toBeNull()
+    expect(within(menu).queryByText(messages.deleteGroupWorkspaces)).toBeNull()
+    expect(within(menu).getByText(messages.renameGroup)).toBeDefined()
+  })
+
+  it('keeps a failed workspace deletion in its group and reports the error', async () => {
+    const current = sessionRow('blank-current', {
+      blank: true,
+      retainedBy: { mainView: 1 } as SessionSummary['retainedBy'],
+    })
+    const named = sessionRow('named')
+    const repo = workspaceView('repo', ['named', 'blank-current'])
+    const other = workspaceView('other', [])
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => ({
+      ok: true,
+      json: async () => (init?.method === 'POST'
+        ? { version: 1, groups: [] }
+        : { version: 1, groups: [{ id: 'g1', name: 'Work', workspaceIds: ['repo', 'other'] }] }),
+    })))
+    const services = fakeServices()
+    services.deleteWorkspace = vi.fn(async (workspaceId: string) => {
+      if (workspaceId === 'repo') throw new Error('denied')
+    })
+    render(<GroupedBrowser {...propsFor([repo, other], [current, named], services)} />)
+    await screen.findByText('Work')
+    const groupRow = document.querySelector('[data-row-key="group:g1"]') as Element
+    await userEvent.click(rowButtons(groupRow)[0] as HTMLElement)
+    const menu = await screen.findByRole('menu', { hidden: true })
+    await userEvent.click(within(menu).getByText(messages.deleteGroupWorkspaces))
+    const dialog = await screen.findByRole('dialog', { hidden: true })
+    await userEvent.click(within(dialog).getByText(messages.ok))
+
+    expect(await screen.findByText(messages.deleteGroupFailed(1))).toBeDefined()
+    await waitFor(() => {
+      expect(postedGroups().at(-1)).toEqual([
+        { id: 'g1', name: 'Work', workspaceIds: ['repo'] },
+      ])
+    })
+    expect(screen.getByRole('dialog', { hidden: true }).textContent)
+      .toContain(messages.deleteGroupWorkspacesBody(1))
   })
 })
 
@@ -875,6 +1089,47 @@ describe('GroupedBrowser archived rows', () => {
     await waitFor(() => { expect(services.archiveSession).toHaveBeenCalledWith('named') })
     expect(services.archiveSession).not.toHaveBeenCalledWith('gone')
     expect(services.archiveSession).not.toHaveBeenCalledWith('blank-current')
+  })
+
+  it('archives every live session in one workspace from its own menu', async () => {
+    const services = mountWithArchive()
+    await screen.findByText('repo')
+    const workspaceRow = document.querySelector('[data-row-key="workspace:repo"]') as Element
+    await userEvent.click(rowButtons(workspaceRow)[0] as HTMLElement)
+    const menu = await screen.findByRole('menu', { hidden: true })
+    await userEvent.click(within(menu).getByText(messages.archiveWorkspace))
+    const dialog = await screen.findByRole('dialog', { hidden: true })
+    expect(within(dialog).getByText(messages.archiveWorkspace)).toBeDefined()
+    expect(within(dialog).getByText(messages.archiveWorkspaceBody(1))).toBeDefined()
+    await userEvent.click(within(dialog).getByText(messages.ok))
+    await waitFor(() => { expect(services.archiveSession).toHaveBeenCalledWith('named') })
+    expect(services.archiveSession).not.toHaveBeenCalledWith('gone')
+    expect(services.archiveSession).not.toHaveBeenCalledWith('blank-current')
+  })
+
+  it('asks before stopping running work for a workspace archive', async () => {
+    const services = fakeServices()
+    const refusal = archiveRefusal('named')
+    services.archiveSession = vi.fn()
+      .mockRejectedValueOnce(refusal)
+      .mockResolvedValue(undefined)
+    const named = sessionRow('named', { running: true })
+    const repo = workspaceView('repo', ['named'])
+    render(<GroupedBrowser {...propsFor([repo], [named], services)} />)
+    await screen.findByText('repo')
+    const workspaceRow = document.querySelector('[data-row-key="workspace:repo"]') as Element
+    await userEvent.click(rowButtons(workspaceRow)[0] as HTMLElement)
+    const menu = await screen.findByRole('menu', { hidden: true })
+    await userEvent.click(within(menu).getByText(messages.archiveWorkspace))
+    const dialog = await screen.findByRole('dialog', { hidden: true })
+    expect(within(dialog).getByText(
+      `${messages.archiveWorkspaceBody(1)} ${messages.archiveGroupRunning(1)}`,
+    )).toBeDefined()
+    await userEvent.click(within(dialog).getByText(messages.ok))
+    await waitFor(() => {
+      expect(services.archiveSession).toHaveBeenNthCalledWith(1, 'named')
+      expect(services.archiveSession).toHaveBeenNthCalledWith(2, 'named', { stopActivity: true })
+    })
   })
 
   it('asks before stopping running work, then archives', async () => {
@@ -1092,13 +1347,12 @@ describe('GroupedBrowser labels', () => {
 })
 
 describe('GroupedBrowser stop-and-archive consent', () => {
-  it('warns about running sessions and only stops the ones it counted', async () => {
+  it('asks again for a session that started running after the dialog opened', async () => {
     const services = fakeServices()
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     services.archiveSession = vi.fn((sessionId: string, options?: { stopActivity?: boolean }) => {
       if (options?.stopActivity === true) return Promise.resolve()
       // `run` was running when the dialog opened and may be stopped; `idle`
-      // started running while it was up, so this refusal must not stop it.
+      // started running while it was up, so this refusal must ask again.
       return Promise.reject(archiveRefusal(sessionId))
     })
     const current = sessionRow('blank-current', {
@@ -1109,8 +1363,12 @@ describe('GroupedBrowser stop-and-archive consent', () => {
     const idle = sessionRow('idle')
     const repo = workspaceView('repo', ['run', 'idle', 'blank-current'])
     const statuses: SessionStatusSnapshot = new Map([
-      [id('run'), { running: true, pendingInteraction: undefined, completionUnread: false }],
-      [id('idle'), { running: false, pendingInteraction: undefined, completionUnread: false }],
+      [id('run'), {
+        running: true, pendingInteraction: undefined, completionUnread: false, completionFailed: false,
+      }],
+      [id('idle'), {
+        running: false, pendingInteraction: undefined, completionUnread: false, completionFailed: false,
+      }],
     ])
     render(<GroupedBrowser {...propsFor([repo], [current, run, idle], services, statuses)} />)
     await screen.findByText('Work')
@@ -1127,8 +1385,261 @@ describe('GroupedBrowser stop-and-archive consent', () => {
       expect(services.archiveSession).toHaveBeenCalledWith('run', { stopActivity: true })
     })
     expect(services.archiveSession).not.toHaveBeenCalledWith('idle', { stopActivity: true })
-    expect(warn).toHaveBeenCalledWith('workspace-organize: archive refused', 'idle', expect.any(Error))
+    const followUp = await screen.findByText(messages.archiveRefusedBody(1))
+    const followDialog = followUp.closest('[role="dialog"]') as HTMLElement
+    expect(within(followDialog).getByText('idle')).toBeDefined()
+    await userEvent.click(within(followDialog).getByText(messages.archiveConfirmAction))
+    await waitFor(() => {
+      expect(services.archiveSession).toHaveBeenCalledWith('idle', { stopActivity: true })
+    })
   })
+
+  it('asks again for background work the dialog did not know was running', async () => {
+    const services = fakeServices()
+    const activity = [
+      { kind: 'job', items: [1] },
+      { kind: 'schedule', items: [1, 2] },
+    ]
+    services.archiveSession = vi.fn((sessionId: string, options?: { stopActivity?: boolean }) => (
+      sessionId === 'named' && options?.stopActivity !== true
+        ? Promise.reject(archiveRefusal('named', activity))
+        : Promise.resolve()
+    ))
+    const current = sessionRow('blank-current', {
+      blank: true,
+      retainedBy: { mainView: 1 } as SessionSummary['retainedBy'],
+    })
+    const named = sessionRow('named')
+    render(<GroupedBrowser {...propsFor(
+      [workspaceView('repo', ['named', 'blank-current'])], [current, named], services,
+    )} />)
+    await screen.findByText('repo')
+    const workspaceRow = document.querySelector('[data-row-key="workspace:repo"]') as Element
+    await userEvent.click(rowButtons(workspaceRow)[0] as HTMLElement)
+    const menu = await screen.findByRole('menu', { hidden: true })
+    await userEvent.click(within(menu).getByText(messages.archiveWorkspace))
+    const dialog = await screen.findByRole('dialog', { hidden: true })
+    await userEvent.click(within(dialog).getByText(messages.ok))
+
+    const followUp = await screen.findByText(messages.archiveRefusedBody(1))
+    const followDialog = followUp.closest('[role="dialog"]') as HTMLElement
+    expect(within(followDialog).getByText(messages.activityJob(1))).toBeDefined()
+    expect(within(followDialog).getByText(messages.activitySchedule(2))).toBeDefined()
+    await userEvent.click(within(followDialog).getByText(messages.archiveConfirmAction))
+    await waitFor(() => {
+      expect(services.archiveSession).toHaveBeenLastCalledWith('named', { stopActivity: true })
+    })
+    expect(services.archiveSession).toHaveBeenCalledTimes(3)
+  })
+
+  it('asks again when a running session reports new background work', async () => {
+    const services = fakeServices()
+    const run = sessionRow('run')
+    const current = sessionRow('blank-current', {
+      blank: true,
+      retainedBy: { mainView: 1 } as SessionSummary['retainedBy'],
+    })
+    const activity = [{ kind: 'turn' }, { kind: 'job', items: [1] }]
+    services.archiveSession = vi.fn((sessionId: string, options?: { stopActivity?: boolean }) => (
+      sessionId === 'run' && options?.stopActivity !== true
+        ? Promise.reject(archiveRefusal('run', activity))
+        : Promise.resolve()
+    ))
+    const statuses: SessionStatusSnapshot = new Map([
+      [id('run'), {
+        running: true, pendingInteraction: undefined, completionUnread: false, completionFailed: false,
+      }],
+    ])
+    render(<GroupedBrowser {...propsFor(
+      [workspaceView('repo', ['run', 'blank-current'])], [current, run], services, statuses,
+    )} />)
+    await screen.findByText('repo')
+    const workspaceRow = document.querySelector('[data-row-key="workspace:repo"]') as Element
+    await userEvent.click(rowButtons(workspaceRow)[0] as HTMLElement)
+    const menu = await screen.findByRole('menu', { hidden: true })
+    await userEvent.click(within(menu).getByText(messages.archiveWorkspace))
+    const dialog = await screen.findByRole('dialog', { hidden: true })
+    await userEvent.click(within(dialog).getByText(messages.ok))
+
+    const followUp = await screen.findByText(messages.archiveRefusedBody(1))
+    const followDialog = followUp.closest('[role="dialog"]') as HTMLElement
+    expect(within(followDialog).getByText(messages.activityJob(1))).toBeDefined()
+    expect(services.archiveSession).not.toHaveBeenCalledWith('run', { stopActivity: true })
+    await userEvent.click(within(followDialog).getByText(messages.archiveConfirmAction))
+    await waitFor(() => {
+      expect(services.archiveSession).toHaveBeenLastCalledWith('run', { stopActivity: true })
+    })
+  })
+
+  it('asks again when a confirmed refusal now reports a schedule', async () => {
+    const services = fakeServices()
+    const named = sessionRow('named')
+    const current = sessionRow('blank-current', {
+      blank: true,
+      retainedBy: { mainView: 1 } as SessionSummary['retainedBy'],
+    })
+    let noStopCalls = 0
+    services.archiveSession = vi.fn((sessionId: string, options?: { stopActivity?: boolean }) => {
+      if (sessionId !== 'named' || options?.stopActivity === true) return Promise.resolve()
+      noStopCalls += 1
+      return Promise.reject(archiveRefusal('named', noStopCalls === 1
+        ? [{ kind: 'job', items: [1] }]
+        : [{ kind: 'job', items: [1] }, { kind: 'schedule', items: [1] }]))
+    })
+    render(<GroupedBrowser {...propsFor(
+      [workspaceView('repo', ['named', 'blank-current'])], [current, named], services,
+    )} />)
+    await screen.findByText('repo')
+    const workspaceRow = document.querySelector('[data-row-key="workspace:repo"]') as Element
+    await userEvent.click(rowButtons(workspaceRow)[0] as HTMLElement)
+    const menu = await screen.findByRole('menu', { hidden: true })
+    await userEvent.click(within(menu).getByText(messages.archiveWorkspace))
+    const dialog = await screen.findByRole('dialog', { hidden: true })
+    await userEvent.click(within(dialog).getByText(messages.ok))
+    const followUp = await screen.findByText(messages.archiveRefusedBody(1))
+    await userEvent.click(within(followUp.closest('[role="dialog"]') as HTMLElement)
+      .getByText(messages.archiveConfirmAction))
+
+    expect(await screen.findByText(messages.activitySchedule(1))).toBeDefined()
+    expect(services.archiveSession).not.toHaveBeenCalledWith('named', { stopActivity: true })
+    const reconfirm = screen.getByRole('dialog', { hidden: true })
+    await userEvent.click(within(reconfirm).getByText(messages.archiveConfirmAction))
+    await waitFor(() => {
+      expect(services.archiveSession).toHaveBeenLastCalledWith('named', { stopActivity: true })
+    })
+    expect(noStopCalls).toBe(3)
+  })
+
+  it('sends stop after an empty activity refusal is confirmed', async () => {
+    const services = fakeServices()
+    const named = sessionRow('named')
+    const current = sessionRow('blank-current', {
+      blank: true,
+      retainedBy: { mainView: 1 } as SessionSummary['retainedBy'],
+    })
+    services.archiveSession = vi.fn((sessionId: string, options?: { stopActivity?: boolean }) => (
+      sessionId === 'named' && options?.stopActivity !== true
+        ? Promise.reject(archiveRefusal('named', []))
+        : Promise.resolve()
+    ))
+    render(<GroupedBrowser {...propsFor(
+      [workspaceView('repo', ['named', 'blank-current'])], [current, named], services,
+    )} />)
+    await screen.findByText('repo')
+    const workspaceRow = document.querySelector('[data-row-key="workspace:repo"]') as Element
+    await userEvent.click(rowButtons(workspaceRow)[0] as HTMLElement)
+    const menu = await screen.findByRole('menu', { hidden: true })
+    await userEvent.click(within(menu).getByText(messages.archiveWorkspace))
+    const dialog = await screen.findByRole('dialog', { hidden: true })
+    await userEvent.click(within(dialog).getByText(messages.ok))
+    const followUp = await screen.findByText(messages.archiveRefusedBody(1))
+    await userEvent.click(within(followUp.closest('[role="dialog"]') as HTMLElement)
+      .getByText(messages.archiveConfirmAction))
+    await waitFor(() => {
+      expect(services.archiveSession).toHaveBeenLastCalledWith('named', { stopActivity: true })
+    })
+  })
+
+  it('archives hidden side and subagent workspace members with the visible ones', async () => {
+    const services = fakeServices()
+    const named = sessionRow('named')
+    const side = sessionRow('side', { origin: 'side', parentId: id('named') })
+    const child = sessionRow('child', { origin: 'subagent', parentId: id('named') })
+    const current = sessionRow('blank-current', {
+      blank: true,
+      retainedBy: { mainView: 1 } as SessionSummary['retainedBy'],
+    })
+    services.archiveSession = vi.fn((sessionId: string, options?: { stopActivity?: boolean }) => (
+      sessionId === 'side' && options?.stopActivity !== true
+        ? Promise.reject(archiveRefusal(sessionId))
+        : Promise.resolve()
+    ))
+    const statuses: SessionStatusSnapshot = new Map([
+      [id('side'), {
+        running: true, pendingInteraction: undefined, completionUnread: false, completionFailed: false,
+      }],
+    ])
+    render(<GroupedBrowser {...propsFor(
+      [workspaceView('repo', ['named', 'side', 'child', 'blank-current'])],
+      [current, named, side, child],
+      services,
+      statuses,
+    )} />)
+    await screen.findByText('repo')
+    const workspaceRow = document.querySelector('[data-row-key="workspace:repo"]') as Element
+    await userEvent.click(rowButtons(workspaceRow)[0] as HTMLElement)
+    const menu = await screen.findByRole('menu', { hidden: true })
+    await userEvent.click(within(menu).getByText(messages.archiveWorkspace))
+    const dialog = await screen.findByRole('dialog', { hidden: true })
+    expect(within(dialog).getByText(
+      `${messages.archiveWorkspaceBody(3)} ${messages.archiveGroupRunning(1)}`,
+    )).toBeDefined()
+    await userEvent.click(within(dialog).getByText(messages.ok))
+    await waitFor(() => {
+      expect(services.archiveSession).toHaveBeenCalledWith('named')
+      expect(services.archiveSession).toHaveBeenCalledWith('child')
+      expect(services.archiveSession).toHaveBeenCalledWith('side', { stopActivity: true })
+    })
+    expect(services.archiveSession).not.toHaveBeenCalledWith('blank-current')
+  })
+
+  it('keeps a failed archive in the dialog and retries only the failed Session', async () => {
+    const services = fakeServices()
+    const named = sessionRow('named')
+    const other = sessionRow('other')
+    const current = sessionRow('blank-current', {
+      blank: true,
+      retainedBy: { mainView: 1 } as SessionSummary['retainedBy'],
+    })
+    let stopAttempts = 0
+    const archiveSession = vi.fn(async (sessionId: string, options?: { stopActivity?: boolean }) => {
+      if (sessionId !== 'named') return
+      if (options?.stopActivity !== true) throw archiveRefusal(sessionId)
+      stopAttempts += 1
+      if (stopAttempts === 1) throw new Error('offline')
+    })
+    services.archiveSession = archiveSession
+    render(<GroupedBrowser {...propsFor(
+      [workspaceView('repo', ['named', 'other', 'blank-current'])],
+      [current, named, other],
+      services,
+    )} />)
+    await screen.findByText('repo')
+    const workspaceRow = document.querySelector('[data-row-key="workspace:repo"]') as Element
+    await userEvent.click(rowButtons(workspaceRow)[0] as HTMLElement)
+    const menu = await screen.findByRole('menu', { hidden: true })
+    await userEvent.click(within(menu).getByText(messages.archiveWorkspace))
+    const dialog = await screen.findByRole('dialog', { hidden: true })
+    await userEvent.click(within(dialog).getByText(messages.ok))
+
+    const followUp = await screen.findByText(messages.archiveRefusedBody(1))
+    const followDialog = followUp.closest('[role="dialog"]') as HTMLElement
+    await userEvent.click(within(followDialog).getByText(messages.archiveConfirmAction))
+    expect(await screen.findByText(messages.archiveRetryFailed(1))).toBeDefined()
+    const failedDialog = screen.getByRole('dialog', { hidden: true })
+    expect(within(failedDialog).getByText(messages.archiveRetryTitle)).toBeDefined()
+    expect(within(failedDialog).getByText(/offline/)).toBeDefined()
+    expect(within(failedDialog).getByText('named')).toBeDefined()
+
+    await userEvent.click(within(failedDialog).getByText(messages.retry))
+    // A retry never reuses the old stop approval: it calls the ordinary archive
+    // action again and a new refusal must be confirmed once more.
+    await waitFor(() => {
+      expect(archiveSession).toHaveBeenCalledTimes(5)
+      expect(archiveSession).toHaveBeenLastCalledWith('named')
+    })
+    const reconfirm = await screen.findByText(messages.archiveRefusedBody(1))
+    await userEvent.click(within(reconfirm.closest('[role="dialog"]') as HTMLElement)
+      .getByText(messages.archiveConfirmAction))
+    await waitFor(() => {
+      expect(archiveSession).toHaveBeenCalledTimes(7)
+      expect(archiveSession).toHaveBeenLastCalledWith('named', { stopActivity: true })
+    })
+    // The Session that succeeded is not archived again.
+    expect(archiveSession.mock.calls.filter(([sessionId]) => sessionId === 'other')).toHaveLength(1)
+    await waitFor(() => { expect(screen.queryByRole('dialog', { hidden: true })).toBeNull() })
+  })
+
   it('names every family of running work the Host reports', async () => {
     const services = fakeServices()
     services.archiveSession = vi.fn().mockRejectedValue(archiveRefusal('named', [

@@ -111,11 +111,29 @@ describe('client entry', () => {
     expect(warnings.join('\n')).toContain('pickDirectory is a no-op')
   })
 
-  it('reports a Workspace rename as settled once the official one is', async () => {
-    const rename = vi.fn().mockResolvedValue(undefined)
-    const { captured } = mountClient({ workspaces: { rename } })
-    await expect(servicesOf(captured).renameWorkspace('w1' as never, 'New')).resolves.toBeUndefined()
-    expect(rename).toHaveBeenCalledWith('w1', 'New')
+  it('opens the workspace editor through the running uiWorkspace service', () => {
+    const editProject = vi.fn()
+    const services = servicesOf(mountClient({ uiWorkspace: { editProject } }).captured)
+    services.editWorkspace('w1' as never)
+    expect(editProject).toHaveBeenCalledWith('w1')
+
+    const { captured, warnings } = mountClient()
+    const fallback = servicesOf(captured)
+    expect(() => fallback.editWorkspace('w1' as never)).not.toThrow()
+    expect(warnings.join('\n')).toContain('uiWorkspace is unavailable; editWorkspace is a no-op')
+  })
+
+  it('reads per-resource access from the shared remoteAccess service and fails closed', () => {
+    const source = vi.fn(() => ({ getSnapshot: () => true }))
+    const services = servicesOf(mountClient({ remoteAccess: { source } }).captured)
+    expect(services.canAccessWorkspace('w1' as never, 'workspace/delete')).toBe(true)
+    expect(source).toHaveBeenCalledWith('workspace', 'w1', 'workspace/delete')
+    expect(services.canAccessSession('s1' as never, 'workspace/archiveSession')).toBe(true)
+    expect(source).toHaveBeenCalledWith('session', 's1', 'workspace/archiveSession')
+
+    const denied = servicesOf(mountClient().captured)
+    expect(denied.canAccessWorkspace('w1' as never, 'workspace/delete')).toBe(false)
+    expect(denied.canAccessSession('s1' as never, 'workspace/archiveSession')).toBe(false)
   })
 
   it('applies a Session rename through the binding the controller lends', async () => {

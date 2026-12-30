@@ -22,8 +22,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
-// `useSessionStatus` moved from ui-session to ui-session-status in 0.3.0. Both
-// imports are type-only; the 0.2.2 build shims the second one in `types/`.
+// Loads the `useSessionStatus` standard-hook augmentation.
 import type {} from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
@@ -69,6 +68,16 @@ function unavailable(operation: string): void {
   console.warn(`workspace-organize: uiWorkspace is unavailable; ${operation} is a no-op`)
 }
 
+/** One access answer from the shell's shared access service. */
+interface RemoteAccessView {
+  getSnapshot: () => boolean
+}
+
+/** Structural face of the shell's remoteAccess service used by group actions. */
+interface RemoteAccessFace {
+  source: (kind: 'workspace' | 'session', id: string, action: string) => RemoteAccessView
+}
+
 /**
  * Resolve the official operations once, lazily at call time.
  *
@@ -108,6 +117,15 @@ function createServices(ctx: Context): Services {
     return service
   }
   /**
+   * Read one resource access answer from the same service the shipped rows and
+   * context-menu providers use. A missing service fails closed.
+   */
+  const canAccess = (kind: 'workspace' | 'session', id: string, action: string): boolean => {
+    const access = ctx.get('remoteAccess') as RemoteAccessFace | undefined
+    if (typeof access?.source !== 'function') return false
+    return access.source(kind, id, action).getSnapshot() === true
+  }
+  /**
    * Pin or unpin one Session.
    * @param pinned - whether to pin or unpin.
    * @param sessionId - the Session to move in or out of the pin set.
@@ -137,8 +155,14 @@ function createServices(ctx: Context): Services {
     unarchiveSession: async (sessionId: SessionId) => {
       await uiWorkspace().unarchiveSession(sessionId)
     },
-    renameWorkspace: (workspaceId: WorkspaceId, title: string) =>
-      workspaces().rename(workspaceId, title).then(() => undefined),
+    editWorkspace: (workspaceId: WorkspaceId) => {
+      const ui = ctx.get('uiWorkspace')
+      if (ui === undefined) {
+        unavailable('editWorkspace')
+        return
+      }
+      ui.editProject(workspaceId)
+    },
     renameSession: async (sessionId: SessionId, title: string) => {
       // The shipped rename route: the session controller lends a reference whose
       // binding owns the rename, so the Host applies it through the same
@@ -155,6 +179,8 @@ function createServices(ctx: Context): Services {
       if (!result.ok) throw new Error(result.error.message)
     },
     deleteWorkspace: (workspaceId: WorkspaceId) => workspaces().delete(workspaceId),
+    canAccessWorkspace: (workspaceId, action) => canAccess('workspace', workspaceId, action),
+    canAccessSession: (sessionId, action) => canAccess('session', sessionId, action),
     createWorkspace: (input: { path: string }) => workspaces().create(input),
     pickDirectory: () => {
       // The official picker is the only picker: a deployment that cannot show

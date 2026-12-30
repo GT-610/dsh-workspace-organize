@@ -6,7 +6,71 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-_Nothing yet._
+### Changed
+
+- Supported DSH is now `>=0.4.0-rc.1 <0.5.0-0`: the 0.3 line and its
+  compatibility fallbacks are gone. Accepting `0.4.0-rc.1` is a deliberate
+  exception to the last-RC rule, giving plugins that have not caught up with
+  `0.4.0-rc.2` a transition window; the two releases differ only in file
+  permissions and the fork button. Dev dependencies, the lockfile, and the
+  committed `dist/` pin `0.4.0-rc.2`, the compat CI target is `0.4.1-alpha.1`,
+  and a separate CI job verifies the `0.4.0-rc.1` floor.
+- `pnpm switch:dsh` now maps by `major.minor.patch` instead of
+  `major.minor`, because `0.4.0` ships Cordis `~4.3.0` while `0.4.1` ships
+  `~4.3.1-alpha.1`. The optional Cordis peer range covers both.
+- `pnpm-workspace.yaml` admits the `0.4.0-rc.2` and `0.4.1-alpha.1` package
+  pins through pnpm's release-age gate.
+
+### Added
+
+- The workspace row menu now archives every live Session of that workspace,
+  with the same stop-and-archive confirmation the group action uses.
+- The workspace menu opens the shipped **Edit workspace…** dialog (through
+  `uiWorkspace.editProject`) for the name, folders, and main folder.
+- Adding a folder inside the DSH installation directory now asks for
+  confirmation, then retries with DSH 0.4.1's `acceptInstallationDirectory`
+  flag instead of failing with only a console warning.
+
+### Fixed
+
+- Hide side-origin Sessions just like subagent Sessions, so they no longer
+  appear as independent rows or count toward a group's running total.
+- Show an unread failed completion with the shipped error dot instead of the
+  ordinary completed reminder, using the unified status's `completionFailed`.
+- Match the shipped workspace-row access gates: edit, New Session,
+  archive-all, and delete now follow the peer's workspace and session
+  permissions.
+- Give each visible Session status dot an accessible name, matching the
+  shipped row's visually hidden status labels.
+- Opening one of the grouped browser's menus now closes the shell's shared
+  Session menu, and an opening Session menu closes the grouped browser's menu.
+  Right-clicking a Workspace after a Session, or the reverse, no longer leaves
+  two popups stacked on screen.
+- When the main view retains a side or subagent Session, the grouped tree now
+  selects its nearest visible ordinary ancestor row instead of marking no row
+  selected. Missing parents and lineage cycles resolve to no selected row.
+- A batch archive that meets a Session which started running after the
+  confirmation, or one with background work the client did not count, now asks
+  again with the Host-reported activity before stopping and archiving it.
+- Group archive and delete actions now honor each member's workspace or Session
+  access. A Workspace delete that fails stays in its group and surfaces the
+  error instead of silently removing the group.
+- Bulk archive targets now follow each Workspace's authoritative unarchived
+  membership, including hidden side and subagent Sessions, so “all sessions”
+  does not leave them behind. The blank New Session placeholder is still
+  excluded.
+- Bulk archive failures stay in the dialog with the failed Session named and
+  only those Sessions are retried. A retry never reuses an earlier stop
+  approval: it calls the ordinary archive action first and asks again for any
+  newly reported activity.
+- A bulk archive's initial stop approval now covers only the running state the
+  dialog had disclosed: a running turn and counted subagents. Extra Host
+  activity families, such as a newly reported background job or scheduled
+  reminder, are listed and confirmed again before being stopped.
+- A confirmed stop now probes the ordinary archive call first. If the Host
+  reports a new activity family, or returns an empty activity list after
+  previously listing activity, that Session returns to the confirmation
+  dialog instead of sending `stopActivity` with an outdated scope.
 
 ## [0.6.1] - 2026-12-27
 

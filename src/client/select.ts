@@ -8,31 +8,14 @@
  */
 import type { SessionListState, SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import type { SessionStatus, SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { Messages, TimeBucket } from './i18n.ts'
 
-/**
- * The part of the unified Session status this tree reads.
- *
- * Structural rather than imported: DSH 0.2.2 publishes the status types from
- * `ui-session`, and 0.3.0 moves them to `ui-session-status` with one more
- * required member. Naming only what is read keeps one source compiling against
- * either release.
- */
-export interface SessionStatusView {
-  /** Latest known running state; absent until a baseline or event establishes it. */
-  readonly running: boolean | undefined
-  /** Highest-precedence domain request awaiting user interaction. */
-  readonly pendingInteraction: { readonly kind: string } | undefined
-  /** Whether an unobserved stop still needs acknowledgement. */
-  readonly completionUnread: boolean
-}
-
-/** Current UI status indexed by Session identity, in either release's shape. */
-export type SessionStatusSnapshot = ReadonlyMap<SessionId, SessionStatusView>
+export type { SessionStatus, SessionStatusSnapshot }
 
 /** State a row's leading dot can be in, in the shipped primitive's vocabulary. */
-type RowState = 'idle' | 'warning' | 'ongoing' | 'done'
+type RowState = 'idle' | 'warning' | 'ongoing' | 'done' | 'error'
 
 /**
  * Archived-row visibility, in the shipped vocabulary: hide them, show them
@@ -46,6 +29,8 @@ interface RowStatus {
   state: RowState
   /** Short status text for the trailing cell; absent when the timestamp stands. */
   trailing?: string
+  /** Accessible status name; the dot itself is presentational. */
+  label: string
 }
 
 /**
@@ -59,6 +44,28 @@ interface RowStatus {
 export function mainSessionId(list: SessionListState): SessionId | undefined {
   return Object.values(list.byId)
     .find(session => (session.retainedBy.mainView ?? 0) > 0)?.id
+}
+
+/**
+ * Resolve the visible row that represents the Session retained by the main
+ * view. A subagent or side Session has no row of its own; walk its lineage to
+ * the nearest ordinary ancestor, stopping safely on a missing parent or a
+ * cycle when there is no visible row to select.
+ * @param list - sessions list snapshot.
+ * @returns the row to mark selected, or `undefined` when none represents it.
+ */
+export function currentRowSessionId(list: SessionListState): SessionId | undefined {
+  let session = Object.values(list.byId)
+    .find(row => (row.retainedBy.mainView ?? 0) > 0)
+  const seen = new Set<SessionId>()
+  while (session !== undefined && (session.origin === 'subagent' || session.origin === 'side')) {
+    if (seen.has(session.id) || session.parentId === undefined) return undefined
+    seen.add(session.id)
+    const parent = list.byId[session.parentId]
+    if (parent === undefined) return undefined
+    session = parent
+  }
+  return session?.id
 }
 
 /**
@@ -98,7 +105,10 @@ export function sessionShown(
   archivedFilter: ArchivedFilter = 'default',
 ): boolean {
   if (row === undefined) return false
-  if (row.origin === 'subagent') return false
+  // Neither child Session has an independent row in the shipped browser: a
+  // subagent is represented by its parent, and a side-origin Session belongs
+  // to the surface that spawned it. Both rules come before every other one.
+  if (row.origin === 'subagent' || row.origin === 'side') return false
   if (row.blank && id !== main) return false
   switch (archivedFilter) {
     case 'default': return !archived.has(id)
@@ -294,17 +304,18 @@ export function unownedSessionIds(selection: UnownedSelection): SessionId[] {
 }
 
 /**
- * Visible rows that actually hold something.
- *
- * The blank placeholder is excluded, and so is an archived row even while the
- * archive filter shows it: group counts and the group-archive confirmation must
- * agree on what "a session in this group" is, and an archived one is already
- * out of the way.
- * @param selection - the snapshots and query to read.
- * @returns visible non-blank, non-archived session ids.
+ * Workspace members a bulk archive may act on: every unarchived, non-blank
+ * Session in the Workspace's authoritative membership. Hidden side and subagent
+ * Sessions are included so “all sessions” does not leave them behind; the
+ * blank New Session placeholder is deliberately left alone, matching the
+ * shipped browser's handling of an unsent draft.
+ * @param selection - the snapshots whose Workspace and archive set to read.
+ * @returns unarchived, non-blank member ids in Workspace order.
  */
-export function contentSessionIds(selection: SessionSelection): SessionId[] {
-  return visibleSessionIds(selection).filter((id) => {
+export function archiveTargetSessionIds(
+  selection: Pick<SessionSelection, 'list' | 'workspace' | 'archived'>,
+): SessionId[] {
+  return selection.workspace.sessionIds.filter((id) => {
     const row = selection.list.byId[id]
     return row !== undefined && !row.blank && !selection.archived.has(id)
   })
@@ -345,6 +356,30 @@ export function runningSubagentCount(
 }
 
 /**
+ * Activity families the initial archive confirmation can cover for one
+ * Session: only the running state the client already showed when the dialog
+ * opened. A Host activity outside this set, such as a background job or a
+ * scheduled reminder reported later, needs a fresh confirmation.
+ * @param list - Session list snapshot for the running fallback and subagents.
+ * @param statuses - unified Session status snapshot.
+ * @param id - the Session the archive dialog listed as running.
+ * @returns the activity kinds the first confirmation disclosed.
+ */
+export function disclosedActivityKinds(
+  list: SessionListState,
+  statuses: SessionStatusSnapshot,
+  id: SessionId,
+): readonly string[] {
+  const status = statuses.get(id)
+  const kinds: string[] = []
+  if ((status?.running ?? list.byId[id]?.running) === true || status?.pendingInteraction !== undefined) {
+    kinds.push('turn')
+  }
+  if (runningSubagentCount(list, id, statuses) > 0) kinds.push('subagent')
+  return kinds
+}
+
+/**
  * One row's status.
  *
  * A pending interaction outranks running, which outranks running subagents,
@@ -369,12 +404,20 @@ export function rowStatus(
   const status = statuses.get(id)
   if (status?.pendingInteraction !== undefined) {
     const key = PENDING_COPY[status.pendingInteraction.kind]
-    return key === undefined ? { state: 'warning' } : { state: 'warning', trailing: messages[key] }
+    return key === undefined
+      ? { state: 'warning', label: messages.unitPending }
+      : { state: 'warning', trailing: messages[key], label: messages[key] }
   }
-  if ((status?.running ?? runningFallback) === true) return { state: 'ongoing' }
-  if (runningSubagents > 0) return { state: 'ongoing' }
-  if (status?.completionUnread === true) return { state: 'done' }
-  return { state: 'idle' }
+  if ((status?.running ?? runningFallback) === true) {
+    return { state: 'ongoing', label: messages.statusRunning }
+  }
+  if (runningSubagents > 0) return { state: 'ongoing', label: messages.statusRunning }
+  if (status?.completionUnread === true) {
+    return status.completionFailed === true
+      ? { state: 'error', label: messages.statusFailed }
+      : { state: 'done', label: messages.statusUnread }
+  }
+  return { state: 'idle', label: messages.statusIdle }
 }
 
 /** How much of a group is moving, and how much is waiting on the operator. */
@@ -411,9 +454,11 @@ export function groupRollUp(
   for (const member of members) {
     for (const id of member.sessionIds) {
       if (archived.has(id)) continue
-      // A spawned child is represented through its parent's running count;
-      // counting the child's own row as well would report the pair twice.
-      if (list.byId[id]?.origin === 'subagent') continue
+      // Child and side-origin Sessions have no row of their own. A spawned
+      // child is represented through its parent's running count; counting the
+      // child's own membership as well would report the pair twice.
+      const origin = list.byId[id]?.origin
+      if (origin === 'subagent' || origin === 'side') continue
       const status = statuses.get(id)
       if (status?.pendingInteraction !== undefined) {
         pending += 1

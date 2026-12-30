@@ -12,11 +12,24 @@ import { Button, Input, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 import { MAX_GROUP_NAME_LENGTH } from '../shared/contract.ts'
 import type { Messages } from './i18n.ts'
 
+/** One Session the Host refused to archive until its running work is stopped. */
+export interface ArchiveRefusedSession {
+  sessionId: SessionId
+  title: string
+  activity: readonly SessionActivity[]
+}
+
+/** One Session whose archive call failed for a reason other than known activity. */
+export interface ArchiveFailure {
+  sessionId: SessionId
+  title: string
+  message: string
+}
+
 /** Which dialog is on screen, and the facts it needs. */
 export type Dialog =
   | { kind: 'createGroup' }
   | { kind: 'renameGroup'; groupId: string; current: string }
-  | { kind: 'renameWorkspace'; workspaceId: WorkspaceId; current: string }
   | { kind: 'renameSession'; sessionId: SessionId; current: string }
   | {
     kind: 'archiveGroup'
@@ -25,8 +38,24 @@ export type Dialog =
     targets: readonly SessionId[]
     /** How many of them were running when the dialog opened. */
     running: number
-    /** Targets whose running work the operator agreed to stop. */
-    stopIds: readonly SessionId[]
+    /**
+     * Activity families the first confirmation shows as already running, by
+     * Session. Any other Host-reported activity needs another confirmation.
+     */
+    stopScopes: Readonly<Record<string, readonly string[]>>
+  }
+  | {
+    kind: 'archiveWorkspace'
+    workspaceId: WorkspaceId
+    /** Sessions the confirmation counted, frozen at open time. */
+    targets: readonly SessionId[]
+    /** How many of them were running when the dialog opened. */
+    running: number
+    /**
+     * Activity families the first confirmation shows as already running, by
+     * Session. Any other Host-reported activity needs another confirmation.
+     */
+    stopScopes: Readonly<Record<string, readonly string[]>>
   }
   | {
     kind: 'deleteGroupWorkspaces'
@@ -36,6 +65,12 @@ export type Dialog =
   }
   | { kind: 'deleteWorkspace'; workspaceId: WorkspaceId }
   | { kind: 'archiveSession'; sessionId: SessionId; title: string; activity: readonly SessionActivity[] }
+  | {
+    kind: 'archiveRefused'
+    items: readonly ArchiveRefusedSession[]
+    failures: readonly ArchiveFailure[]
+  }
+  | { kind: 'confirmInstallationDirectory'; path: string }
 
 
 /**
@@ -62,12 +97,14 @@ function activityLine(activity: SessionActivity, messages: Messages): string {
 export function dialogKey(current: Dialog): string {
   switch (current.kind) {
     case 'renameGroup': return `rename-group:${current.groupId}`
-    case 'renameWorkspace': return `rename-workspace:${current.workspaceId}`
     case 'renameSession': return `rename-session:${current.sessionId}`
     case 'archiveGroup': return `archive-group:${current.groupId}`
+    case 'archiveWorkspace': return `archive-workspace:${current.workspaceId}`
     case 'deleteGroupWorkspaces': return `delete-workspaces:${current.groupId}`
     case 'deleteWorkspace': return `delete-workspace:${current.workspaceId}`
     case 'archiveSession': return `archive-session:${current.sessionId}`
+    case 'archiveRefused': return 'archive-refused'
+    case 'confirmInstallationDirectory': return `installation-directory:${current.path}`
     default: return 'create-group'
   }
 }
@@ -119,6 +156,31 @@ export function DialogHost({ dialog, busy, messages, close, submit }: {
           ))}
         </ul>
       )}
+      {dialog.kind === 'archiveRefused' && dialog.items.length > 0 && (
+        <ul className="dwo-activity" aria-label={messages.activityLabel}>
+          {dialog.items.map(item => (
+            <li key={item.sessionId}>
+              <strong>{item.title || messages.untitled}</strong>
+              {item.activity.length > 0 && (
+                <ul className="dwo-activity">
+                  {item.activity.map((activity, index) => (
+                    <li key={`${activity.kind}-${String(index)}`}>{activityLine(activity, messages)}</li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {dialog.kind === 'archiveRefused' && dialog.failures.length > 0 && (
+        <ul className="dwo-activity" aria-label={messages.archiveFailedLabel} role="alert">
+          {dialog.failures.map(item => (
+            <li key={item.sessionId}>
+              <strong>{item.title || messages.untitled}</strong>: {item.message}
+            </li>
+          ))}
+        </ul>
+      )}
       {needsName && (
         <Input
           value={name}
@@ -138,7 +200,6 @@ export function DialogHost({ dialog, busy, messages, close, submit }: {
 function dialogNeedsName(dialog: Dialog): boolean {
   return dialog.kind === 'createGroup'
     || dialog.kind === 'renameGroup'
-    || dialog.kind === 'renameWorkspace'
     || dialog.kind === 'renameSession'
 }
 
@@ -165,7 +226,6 @@ function dialogNameLimit(dialog: Dialog): number | undefined {
 function currentName(dialog: Dialog): string {
   switch (dialog.kind) {
     case 'renameGroup':
-    case 'renameWorkspace':
     case 'renameSession':
       return dialog.current
     default:
@@ -178,12 +238,16 @@ function dialogTitle(dialog: Dialog, messages: Messages): string {
   switch (dialog.kind) {
     case 'createGroup': return messages.newGroup
     case 'renameGroup': return messages.renameGroup
-    case 'renameWorkspace': return messages.renameWorkspace
     case 'renameSession': return messages.renameSession
     case 'archiveGroup': return messages.archiveGroup
+    case 'archiveWorkspace': return messages.archiveWorkspace
     case 'deleteGroupWorkspaces': return messages.deleteGroupWorkspaces
     case 'deleteWorkspace': return messages.deleteWorkspace
     case 'archiveSession': return messages.archiveConfirmTitle
+    case 'archiveRefused': return dialog.items.length > 0
+      ? messages.archiveConfirmTitle
+      : messages.archiveRetryTitle
+    case 'confirmInstallationDirectory': return messages.installationDirectoryTitle
   }
 }
 
@@ -194,22 +258,36 @@ function dialogBody(dialog: Dialog, messages: Messages): string | undefined {
       const body = messages.archiveGroupBody(dialog.targets.length)
       return dialog.running > 0 ? `${body} ${messages.archiveGroupRunning(dialog.running)}` : body
     }
+    case 'archiveWorkspace': {
+      const body = messages.archiveWorkspaceBody(dialog.targets.length)
+      return dialog.running > 0 ? `${body} ${messages.archiveGroupRunning(dialog.running)}` : body
+    }
     case 'deleteGroupWorkspaces': return messages.deleteGroupWorkspacesBody(dialog.workspaceIds.length)
     case 'deleteWorkspace': return messages.deleteWorkspaceBody
     case 'archiveSession': return messages.archiveConfirmBody(dialog.title)
+    case 'archiveRefused': {
+      const parts: string[] = []
+      if (dialog.items.length > 0) parts.push(messages.archiveRefusedBody(dialog.items.length))
+      if (dialog.failures.length > 0) parts.push(messages.archiveRetryFailed(dialog.failures.length))
+      return parts.join(' ')
+    }
+    case 'confirmInstallationDirectory': return messages.installationDirectoryBody
     default: return undefined
   }
 }
 
 /** One dialog's primary-button label. */
 function dialogConfirmLabel(dialog: Dialog, messages: Messages): string {
-  return dialog.kind === 'archiveSession' ? messages.archiveConfirmAction : messages.ok
+  if (dialog.kind === 'archiveSession') return messages.archiveConfirmAction
+  if (dialog.kind === 'archiveRefused') {
+    return dialog.items.length > 0 ? messages.archiveConfirmAction : messages.retry
+  }
+  return dialog.kind === 'confirmInstallationDirectory' ? messages.installationDirectoryProceed : messages.ok
 }
 
 /** One dialog's field label, doubling as its placeholder. */
 function dialogFieldLabel(dialog: Dialog, messages: Messages): string {
   switch (dialog.kind) {
-    case 'renameWorkspace': return messages.nameWorkspace
     case 'renameSession': return messages.nameSession
     default: return messages.nameGroup
   }

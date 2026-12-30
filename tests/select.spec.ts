@@ -11,7 +11,8 @@ import type { WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/cl
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { messages } from './i18n.ts'
 import {
-  contentSessionIds,
+  archiveTargetSessionIds,
+  currentRowSessionId,
   groupRollUp,
   mainSessionId,
   rowStatus,
@@ -21,8 +22,8 @@ import {
   visibleSessionIds,
   type ArchivedFilter,
   type SessionSelection,
+  type SessionStatus,
   type SessionStatusSnapshot,
-  type SessionStatusView as SessionStatus,
 } from '../src/client/select.ts'
 
 const id = (value: string): SessionId => value as SessionId
@@ -82,6 +83,7 @@ function statuses(entries: Readonly<Record<string, Partial<SessionStatus>>>): Se
       running: undefined,
       pendingInteraction: undefined,
       completionUnread: false,
+      completionFailed: false,
       ...value,
     } as SessionStatus)
   }
@@ -124,6 +126,13 @@ describe('sessionShown', () => {
     expect(sessionShown(child, child.id, undefined, new Set([child.id]), 'only')).toBe(false)
   })
 
+  it('hides a side-origin session like a subagent child', () => {
+    const side = row('side', { origin: 'side', parentId: id('named') })
+    expect(sessionShown(side, side.id, undefined, new Set())).toBe(false)
+    expect(sessionShown(side, side.id, side.id, new Set(), 'show')).toBe(false)
+    expect(sessionShown(side, side.id, undefined, new Set([side.id]), 'only')).toBe(false)
+  })
+
   it('keeps the visible placeholder unless the view asks for archived rows alone', () => {
     // The shipped `sessionVisible` applies the archived filter last, so the
     // placeholder shows under `default` and `show` and drops out of `only` —
@@ -132,6 +141,46 @@ describe('sessionShown', () => {
     expect(sessionShown(current, current.id, current.id, new Set(), 'default')).toBe(true)
     expect(sessionShown(current, current.id, current.id, new Set(), 'show')).toBe(true)
     expect(sessionShown(current, current.id, current.id, new Set(), 'only')).toBe(false)
+  })
+})
+
+describe('currentRowSessionId', () => {
+  it('resolves a side main Session to its nearest ordinary ancestor', () => {
+    const parent = row('parent')
+    const child = row('child', { origin: 'subagent', parentId: parent.id })
+    const side = row('side', {
+      origin: 'side',
+      parentId: child.id,
+      retainedBy: { mainView: 1 } as SessionSummary['retainedBy'],
+    })
+    expect(currentRowSessionId(list([parent, child, side]))).toBe('parent')
+  })
+
+  it('resolves a subagent main Session to its nearest ordinary ancestor', () => {
+    const parent = row('parent')
+    const child = row('child', {
+      origin: 'subagent',
+      parentId: parent.id,
+      retainedBy: { mainView: 1 } as SessionSummary['retainedBy'],
+    })
+    expect(currentRowSessionId(list([parent, child]))).toBe('parent')
+  })
+
+  it('returns undefined for a missing parent or a lineage cycle', () => {
+    const orphan = row('orphan', {
+      origin: 'side',
+      parentId: id('missing'),
+      retainedBy: { mainView: 1 } as SessionSummary['retainedBy'],
+    })
+    expect(currentRowSessionId(list([orphan]))).toBeUndefined()
+
+    const first = row('first', { origin: 'side', parentId: id('second') })
+    const second = row('second', {
+      origin: 'subagent',
+      parentId: first.id,
+      retainedBy: { mainView: 1 } as SessionSummary['retainedBy'],
+    })
+    expect(currentRowSessionId(list([first, second]))).toBeUndefined()
   })
 })
 
@@ -156,18 +205,21 @@ describe('visibleSessionIds', () => {
   })
 
   it('separates rows that hold content from the placeholder', () => {
-    expect(contentSessionIds(selection(sessions, target))).toEqual(['named'])
+    expect(archiveTargetSessionIds(selection(sessions, target))).toEqual(['named'])
   })
 
-  it('leaves a subagent child out of the listing and out of the content count', () => {
-    // A child is shown by its parent's header, so it is neither a row of its own
-    // nor something a group-level archive may act on.
+  it('keeps hidden side and subagent members in archive targets', () => {
     const child = row('child', { origin: 'subagent' })
-    const withChild = list([named, child])
-    const childWorkspace = workspace('repo', ['named', 'child'])
-    const childSelection = selection(withChild, childWorkspace)
-    expect(visibleSessionIds(childSelection)).toEqual(['named'])
-    expect(contentSessionIds(childSelection)).toEqual(['named'])
+    const side = row('side', { origin: 'side' })
+    const draft = row('draft', { blank: true })
+    const gone = row('gone')
+    const withHidden = list([named, child, side, draft, gone])
+    const hiddenWorkspace = workspace('repo', ['named', 'child', 'side', 'draft', 'gone'])
+    const hiddenSelection = selection(withHidden, hiddenWorkspace, '', ['gone'])
+    // Hidden rows stay out of the rendered list, but “all sessions” still
+    // means every unarchived non-blank member in the Workspace.
+    expect(visibleSessionIds(hiddenSelection)).toEqual(['named'])
+    expect(archiveTargetSessionIds(hiddenSelection)).toEqual(['named', 'child', 'side'])
   })
 })
 
@@ -280,9 +332,9 @@ describe('archived-row visibility', () => {
     expect(visibleSessionIds(selection(sessions, target, 'gon', ['gone'], 'default'))).toEqual([])
   })
 
-  it('never counts an archived row as content, even while it is displayed', () => {
-    expect(contentSessionIds(selection(sessions, target, '', ['gone'], 'show'))).toEqual(['named'])
-    expect(contentSessionIds(selection(sessions, target, '', ['gone'], 'only'))).toEqual([])
+  it('never archives an already-archived row, even while it is displayed', () => {
+    expect(archiveTargetSessionIds(selection(sessions, target, '', ['gone'], 'show'))).toEqual(['named'])
+    expect(archiveTargetSessionIds(selection(sessions, target, '', ['gone'], 'only'))).toEqual(['named'])
   })
 
   it('hides the placeholder from an archived-only view', () => {
@@ -424,6 +476,14 @@ describe('groupRollUp', () => {
       .toEqual({ running: 1, pending: 0 })
   })
 
+  it('does not roll a hidden side-origin session into the group status', () => {
+    const side = row('side', { origin: 'side' })
+    const catalog = list([side])
+    const sideStatuses = statuses({ side: { running: true } })
+    expect(groupRollUp([workspace('g', ['side'])], catalog, sideStatuses, new Set()))
+      .toEqual({ running: 0, pending: 0 })
+  })
+
   it('falls back to the summary running flag and counts running subagents', () => {
     const parent = row('parent')
     const child = row('child', { parentId: id('parent') })
@@ -448,24 +508,38 @@ describe('rowStatus', () => {
       unread: { completionUnread: true },
       quiet: {},
     })
-    expect(rowStatus(snapshot, id('waiting'), messages)).toEqual({ state: 'warning', trailing: messages.statusQuestion })
-    expect(rowStatus(snapshot, id('running'), messages)).toEqual({ state: 'ongoing' })
-    expect(rowStatus(snapshot, id('unread'), messages)).toEqual({ state: 'done' })
-    expect(rowStatus(snapshot, id('quiet'), messages)).toEqual({ state: 'idle' })
-    expect(rowStatus(snapshot, id('absent'), messages)).toEqual({ state: 'idle' })
+    expect(rowStatus(snapshot, id('waiting'), messages)).toEqual({
+      state: 'warning', trailing: messages.statusQuestion, label: messages.statusQuestion,
+    })
+    expect(rowStatus(snapshot, id('running'), messages)).toEqual({
+      state: 'ongoing', label: messages.statusRunning,
+    })
+    expect(rowStatus(snapshot, id('unread'), messages)).toEqual({ state: 'done', label: messages.statusUnread })
+    expect(rowStatus(snapshot, id('quiet'), messages)).toEqual({ state: 'idle', label: messages.statusIdle })
+    expect(rowStatus(snapshot, id('absent'), messages)).toEqual({ state: 'idle', label: messages.statusIdle })
+  })
+
+  it('renders an unread failed completion as an error instead of a done reminder', () => {
+    const snapshot = statuses({
+      failed: { completionUnread: true, completionFailed: true },
+      done: { completionUnread: true },
+    })
+    expect(rowStatus(snapshot, id('failed'), messages)).toEqual({ state: 'error', label: messages.statusFailed })
+    expect(rowStatus(snapshot, id('done'), messages)).toEqual({ state: 'done', label: messages.statusUnread })
   })
 
   it('falls back to the summary running flag while the unified status has no entry', () => {
     // The unified status is authoritative once it has an entry, so a Session the
     // Host says is idle stays idle even while its summary still says running.
-    expect(rowStatus(new Map(), id('summary-running'), messages, true)).toEqual({ state: 'ongoing' })
+    expect(rowStatus(new Map(), id('summary-running'), messages, true))
+      .toEqual({ state: 'ongoing', label: messages.statusRunning })
     expect(rowStatus(statuses({ quiet: { running: false } }), id('quiet'), messages, true))
-      .toEqual({ state: 'idle' })
+      .toEqual({ state: 'idle', label: messages.statusIdle })
   })
 
   it('keeps the warning dot and leaves the timestamp for a kind it cannot label', () => {
     const snapshot = statuses({ odd: { pendingInteraction: { kind: 'invented' } as SessionStatus['pendingInteraction'] } })
-    expect(rowStatus(snapshot, id('odd'), messages)).toEqual({ state: 'warning' })
+    expect(rowStatus(snapshot, id('odd'), messages)).toEqual({ state: 'warning', label: messages.unitPending })
   })
 })
 
