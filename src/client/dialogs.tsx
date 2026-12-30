@@ -24,8 +24,6 @@ export interface ArchiveFailure {
   sessionId: SessionId
   title: string
   message: string
-  /** Whether an earlier dialog already granted permission to stop its work. */
-  stopApproved: boolean
 }
 
 /** Which dialog is on screen, and the facts it needs. */

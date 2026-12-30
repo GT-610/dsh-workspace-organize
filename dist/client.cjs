@@ -2496,17 +2496,15 @@ function GroupedBrowser(props) {
 	* known running-work refusal.
 	* @param sessionId - the Session that failed.
 	* @param error - the rejection from the archive call.
-	* @param stopApproved - whether the operator already approved stopping work.
 	* @param title - the title the dialog already showed, when it had one.
 	* @returns the retry row for the next dialog.
 	*/
-	const archiveFailureOf = (sessionId, error, stopApproved, title = "") => {
+	const archiveFailureOf = (sessionId, error, title = "") => {
 		const row = list.byId[sessionId];
 		return {
 			sessionId,
 			title: title || row?.title || row?.displayTitle || "",
-			message: error instanceof Error ? error.message : String(error),
-			stopApproved
+			message: error instanceof Error ? error.message : String(error)
 		};
 	};
 	/**
@@ -2531,7 +2529,7 @@ function GroupedBrowser(props) {
 			} catch (error) {
 				const activity = activeSessionRefusal(error);
 				if (activity === void 0) {
-					failures.push(archiveFailureOf(sessionId, error, false));
+					failures.push(archiveFailureOf(sessionId, error));
 					continue;
 				}
 				if (!allowedToStop.has(sessionId)) {
@@ -2554,7 +2552,7 @@ function GroupedBrowser(props) {
 							title: row?.title || row?.displayTitle || "",
 							activity: nextActivity
 						});
-					} else failures.push(archiveFailureOf(sessionId, retryError, true));
+					} else failures.push(archiveFailureOf(sessionId, retryError));
 				}
 			}
 		} finally {
@@ -2572,7 +2570,8 @@ function GroupedBrowser(props) {
 	* shown with its reported activity before this point.
 	* @param items - the refused Sessions and the work that will be stopped.
 	* @param failures - Sessions that failed for another reason and only need a
-	*   retry; a failure that previously approved stopping keeps that approval.
+	*   retry. Retrying never carries an earlier stop approval: the ordinary
+	*   archive call reports any new running work for a fresh confirmation.
 	*/
 	const confirmArchiveRefused = async (items, failures) => {
 		const nextRefused = [];
@@ -2587,11 +2586,10 @@ function GroupedBrowser(props) {
 					...item,
 					activity
 				});
-				else nextFailures.push(archiveFailureOf(item.sessionId, error, true, item.title));
+				else nextFailures.push(archiveFailureOf(item.sessionId, error, item.title));
 			}
 			for (const failure of failures) try {
-				if (failure.stopApproved) await services.archiveSession(failure.sessionId, { stopActivity: true });
-				else await services.archiveSession(failure.sessionId);
+				await services.archiveSession(failure.sessionId);
 			} catch (error) {
 				const activity = activeSessionRefusal(error);
 				if (activity !== void 0) nextRefused.push({

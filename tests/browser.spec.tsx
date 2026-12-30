@@ -1510,12 +1510,20 @@ describe('GroupedBrowser stop-and-archive consent', () => {
     expect(within(failedDialog).getByText('named')).toBeDefined()
 
     await userEvent.click(within(failedDialog).getByText(messages.retry))
+    // A retry never reuses the old stop approval: it calls the ordinary archive
+    // action again and a new refusal must be confirmed once more.
     await waitFor(() => {
-      expect(services.archiveSession).toHaveBeenCalledWith('named', { stopActivity: true })
+      expect(archiveSession).toHaveBeenCalledTimes(4)
+      expect(archiveSession).toHaveBeenLastCalledWith('named')
     })
-    // The Session that succeeded is not archived again; the retry is the stop
-    // the operator already approved, now repeated for the one failed Session.
-    expect(archiveSession).toHaveBeenCalledTimes(4)
+    const reconfirm = await screen.findByText(messages.archiveRefusedBody(1))
+    await userEvent.click(within(reconfirm.closest('[role="dialog"]') as HTMLElement)
+      .getByText(messages.archiveConfirmAction))
+    await waitFor(() => {
+      expect(archiveSession).toHaveBeenCalledTimes(5)
+      expect(archiveSession).toHaveBeenLastCalledWith('named', { stopActivity: true })
+    })
+    // The Session that succeeded is not archived again.
     expect(archiveSession.mock.calls.filter(([sessionId]) => sessionId === 'other')).toHaveLength(1)
     await waitFor(() => { expect(screen.queryByRole('dialog', { hidden: true })).toBeNull() })
   })

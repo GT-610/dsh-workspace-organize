@@ -56,9 +56,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   membership, including hidden side and subagent Sessions, so “all sessions”
   does not leave them behind. The blank New Session placeholder is still
   excluded.
-- Archive failures stay in the dialog with the failed Session named and only
-  those Sessions are retried. An earlier-approved stop is preserved across a
-  transient retry failure.
+- Bulk archive failures stay in the dialog with the failed Session named and
+  only those Sessions are retried. A retry never reuses an earlier stop
+  approval: it calls the ordinary archive action first and asks again for any
+  newly reported activity.
 
 ## [0.6.1] - 2026-12-27
 

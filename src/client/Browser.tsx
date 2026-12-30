@@ -727,6 +727,8 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
     void services.archiveSession(sessionId).catch((error) => {
       const activity = activeSessionRefusal(error)
       if (activity === undefined) {
+        // Only batch archive keeps failures in a retry dialog. A single
+        // Session failure with no active work remains a logged diagnostic.
         console.warn('workspace-organize: archive refused', sessionId, error)
         return
       }
@@ -1348,14 +1350,12 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
    * known running-work refusal.
    * @param sessionId - the Session that failed.
    * @param error - the rejection from the archive call.
-   * @param stopApproved - whether the operator already approved stopping work.
    * @param title - the title the dialog already showed, when it had one.
    * @returns the retry row for the next dialog.
    */
   const archiveFailureOf = (
     sessionId: SessionId,
     error: unknown,
-    stopApproved: boolean,
     title = '',
   ): ArchiveFailure => {
     const row = list.byId[sessionId]
@@ -1363,7 +1363,6 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
       sessionId,
       title: title || row?.title || row?.displayTitle || '',
       message: error instanceof Error ? error.message : String(error),
-      stopApproved,
     }
   }
 
@@ -1393,7 +1392,7 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
         } catch (error) {
           const activity = activeSessionRefusal(error)
           if (activity === undefined) {
-            failures.push(archiveFailureOf(sessionId, error, false))
+            failures.push(archiveFailureOf(sessionId, error))
             continue
           }
           if (!allowedToStop.has(sessionId)) {
@@ -1417,7 +1416,7 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
                 activity: nextActivity,
               })
             } else {
-              failures.push(archiveFailureOf(sessionId, retryError, true))
+              failures.push(archiveFailureOf(sessionId, retryError))
             }
           }
         }
@@ -1439,7 +1438,8 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
    * shown with its reported activity before this point.
    * @param items - the refused Sessions and the work that will be stopped.
    * @param failures - Sessions that failed for another reason and only need a
-   *   retry; a failure that previously approved stopping keeps that approval.
+   *   retry. Retrying never carries an earlier stop approval: the ordinary
+   *   archive call reports any new running work for a fresh confirmation.
    */
   const confirmArchiveRefused = async (
     items: readonly ArchiveRefusedSession[],
@@ -1457,17 +1457,15 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
           if (activity !== undefined) {
             nextRefused.push({ ...item, activity })
           } else {
-            nextFailures.push(archiveFailureOf(item.sessionId, error, true, item.title))
+            nextFailures.push(archiveFailureOf(item.sessionId, error, item.title))
           }
         }
       }
       for (const failure of failures) {
         try {
-          if (failure.stopApproved) {
-            await services.archiveSession(failure.sessionId, { stopActivity: true })
-          } else {
-            await services.archiveSession(failure.sessionId)
-          }
+          // Never reuse an earlier stop approval: the previous work may have
+          // finished and new work may have started since that confirmation.
+          await services.archiveSession(failure.sessionId)
         } catch (error) {
           const activity = activeSessionRefusal(error)
           if (activity !== undefined) {
