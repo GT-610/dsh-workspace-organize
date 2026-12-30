@@ -356,6 +356,30 @@ export function runningSubagentCount(
 }
 
 /**
+ * Activity families the initial archive confirmation can cover for one
+ * Session: only the running state the client already showed when the dialog
+ * opened. A Host activity outside this set, such as a background job or a
+ * scheduled reminder reported later, needs a fresh confirmation.
+ * @param list - Session list snapshot for the running fallback and subagents.
+ * @param statuses - unified Session status snapshot.
+ * @param id - the Session the archive dialog listed as running.
+ * @returns the activity kinds the first confirmation disclosed.
+ */
+export function disclosedActivityKinds(
+  list: SessionListState,
+  statuses: SessionStatusSnapshot,
+  id: SessionId,
+): readonly string[] {
+  const status = statuses.get(id)
+  const kinds: string[] = []
+  if ((status?.running ?? list.byId[id]?.running) === true || status?.pendingInteraction !== undefined) {
+    kinds.push('turn')
+  }
+  if (runningSubagentCount(list, id, statuses) > 0) kinds.push('subagent')
+  return kinds
+}
+
+/**
  * One row's status.
  *
  * A pending interaction outranks running, which outranks running subagents,

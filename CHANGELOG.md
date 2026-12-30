@@ -60,6 +60,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   only those Sessions are retried. A retry never reuses an earlier stop
   approval: it calls the ordinary archive action first and asks again for any
   newly reported activity.
+- A bulk archive's initial stop approval now covers only the running state the
+  dialog had disclosed: a running turn and counted subagents. Extra Host
+  activity families, such as a newly reported background job or scheduled
+  reminder, are listed and confirmed again before being stopped.
 
 ## [0.6.1] - 2026-12-27
 

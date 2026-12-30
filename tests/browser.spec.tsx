@@ -1428,6 +1428,45 @@ describe('GroupedBrowser stop-and-archive consent', () => {
     })
   })
 
+  it('asks again when a running session reports new background work', async () => {
+    const services = fakeServices()
+    const run = sessionRow('run')
+    const current = sessionRow('blank-current', {
+      blank: true,
+      retainedBy: { mainView: 1 } as SessionSummary['retainedBy'],
+    })
+    services.archiveSession = vi.fn()
+      .mockRejectedValueOnce(archiveRefusal('run', [
+        { kind: 'turn' },
+        { kind: 'job', items: [1] },
+      ]))
+      .mockResolvedValue(undefined)
+    const statuses: SessionStatusSnapshot = new Map([
+      [id('run'), {
+        running: true, pendingInteraction: undefined, completionUnread: false, completionFailed: false,
+      }],
+    ])
+    render(<GroupedBrowser {...propsFor(
+      [workspaceView('repo', ['run', 'blank-current'])], [current, run], services, statuses,
+    )} />)
+    await screen.findByText('repo')
+    const workspaceRow = document.querySelector('[data-row-key="workspace:repo"]') as Element
+    await userEvent.click(rowButtons(workspaceRow)[0] as HTMLElement)
+    const menu = await screen.findByRole('menu', { hidden: true })
+    await userEvent.click(within(menu).getByText(messages.archiveWorkspace))
+    const dialog = await screen.findByRole('dialog', { hidden: true })
+    await userEvent.click(within(dialog).getByText(messages.ok))
+
+    const followUp = await screen.findByText(messages.archiveRefusedBody(1))
+    const followDialog = followUp.closest('[role="dialog"]') as HTMLElement
+    expect(within(followDialog).getByText(messages.activityJob(1))).toBeDefined()
+    expect(services.archiveSession).not.toHaveBeenCalledWith('run', { stopActivity: true })
+    await userEvent.click(within(followDialog).getByText(messages.archiveConfirmAction))
+    await waitFor(() => {
+      expect(services.archiveSession).toHaveBeenCalledWith('run', { stopActivity: true })
+    })
+  })
+
   it('archives hidden side and subagent workspace members with the visible ones', async () => {
     const services = fakeServices()
     const named = sessionRow('named')

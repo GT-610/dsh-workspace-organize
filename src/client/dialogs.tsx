@@ -38,8 +38,11 @@ export type Dialog =
     targets: readonly SessionId[]
     /** How many of them were running when the dialog opened. */
     running: number
-    /** Targets whose running work the operator agreed to stop. */
-    stopIds: readonly SessionId[]
+    /**
+     * Activity families the first confirmation shows as already running, by
+     * Session. Any other Host-reported activity needs another confirmation.
+     */
+    stopScopes: Readonly<Record<string, readonly string[]>>
   }
   | {
     kind: 'archiveWorkspace'
@@ -48,8 +51,11 @@ export type Dialog =
     targets: readonly SessionId[]
     /** How many of them were running when the dialog opened. */
     running: number
-    /** Targets whose running work the operator agreed to stop. */
-    stopIds: readonly SessionId[]
+    /**
+     * Activity families the first confirmation shows as already running, by
+     * Session. Any other Host-reported activity needs another confirmation.
+     */
+    stopScopes: Readonly<Record<string, readonly string[]>>
   }
   | {
     kind: 'deleteGroupWorkspaces'

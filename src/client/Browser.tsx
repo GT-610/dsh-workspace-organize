@@ -80,6 +80,7 @@ import { messagesFrom } from './i18n.ts'
 import {
   archiveTargetSessionIds,
   currentRowSessionId,
+  disclosedActivityKinds,
   groupRollUp,
   mainSessionId,
   rowStatus,
@@ -995,6 +996,10 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
     const spec = (): MenuSpec => {
       const archiveTargets = archiveTargetsOf(workspace.workspaceId)
       const archiveRunning = archiveTargets.filter(isRunning)
+      const stopScopes = Object.fromEntries(archiveRunning.map(sessionId => [
+        sessionId,
+        disclosedActivityKinds(list, statuses, sessionId),
+      ]))
       const items: MenuItem[] = []
       if (access.edit) {
         items.push({ id: 'edit', label: messages.editWorkspace, icon: <IconEditOutlineRegular /> })
@@ -1037,7 +1042,7 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
           workspaceId: workspace.workspaceId,
           targets: archiveTargets,
           running: archiveRunning.length,
-          stopIds: archiveRunning,
+          stopScopes,
         })
       }
       actions.remove = () => persist(currentGroups.map(group => ({
@@ -1160,6 +1165,10 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
     // itself, so the number promised is the number archived.
     const archiveTargets = allMembers.flatMap(member => archiveTargetsOf(member.workspaceId))
     const stopIds = archiveTargets.filter(isRunning)
+    const stopScopes = Object.fromEntries(stopIds.map(sessionId => [
+      sessionId,
+      disclosedActivityKinds(list, statuses, sessionId),
+    ]))
     const { running, pending } = groupRollUp(allMembers, list, statuses, archived)
     const state = pending > 0 ? 'warning' : running > 0 ? 'ongoing' : undefined
     const summary = [`${allMembers.length} ${messages.unitWorkspaces}`]
@@ -1201,7 +1210,7 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
           groupId: group.id,
           targets: archiveTargets,
           running: stopIds.length,
-          stopIds,
+          stopScopes,
         })
       }
       if (canDelete) {
@@ -1371,17 +1380,17 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
    *
    * The target list is frozen when the dialog opens, so a session that appears
    * or disappears while the dialog is up cannot change what the operator
-   * confirmed. Running work the operator already approved is retried with
-   * `stopActivity`; newly discovered running work and other failures both stay
-   * in a retry dialog, which lists exactly the remaining Sessions.
+   * confirmed. That confirmation covers only the activity families in
+   * `stopScopes` — the running state the dialog showed at open. A Host activity
+   * outside them is listed for a fresh confirmation before `stopActivity` is
+   * sent; other failures stay in the retry dialog too.
    * @param targets - the sessions the confirmation counted.
-   * @param stopIds - the targets whose running work the operator agreed to stop.
+   * @param stopScopes - activity families already shown as running per target.
    */
   const confirmArchiveTargets = async (
     targets: readonly SessionId[],
-    stopIds: readonly SessionId[],
+    stopScopes: Readonly<Record<string, readonly string[]>>,
   ): Promise<void> => {
-    const allowedToStop = new Set(stopIds)
     const refused: ArchiveRefusedSession[] = []
     const failures: ArchiveFailure[] = []
     setBusy(true)
@@ -1395,7 +1404,9 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
             failures.push(archiveFailureOf(sessionId, error))
             continue
           }
-          if (!allowedToStop.has(sessionId)) {
+          const allowedKinds = stopScopes[sessionId]
+          if (allowedKinds === undefined || activity.length === 0
+            || activity.some(part => !allowedKinds.includes(part.kind))) {
             const row = list.byId[sessionId]
             refused.push({
               sessionId,
@@ -1555,10 +1566,10 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
         return
       }
       case 'archiveGroup':
-        await confirmArchiveTargets(current.targets, current.stopIds)
+        await confirmArchiveTargets(current.targets, current.stopScopes)
         return
       case 'archiveWorkspace':
-        await confirmArchiveTargets(current.targets, current.stopIds)
+        await confirmArchiveTargets(current.targets, current.stopScopes)
         return
       case 'deleteGroupWorkspaces':
         await confirmDeleteGroupWorkspaces(current.groupId, current.workspaceIds)

@@ -1059,6 +1059,23 @@ function runningSubagentCount(list, parentId, statuses) {
 	return running;
 }
 /**
+* Activity families the initial archive confirmation can cover for one
+* Session: only the running state the client already showed when the dialog
+* opened. A Host activity outside this set, such as a background job or a
+* scheduled reminder reported later, needs a fresh confirmation.
+* @param list - Session list snapshot for the running fallback and subagents.
+* @param statuses - unified Session status snapshot.
+* @param id - the Session the archive dialog listed as running.
+* @returns the activity kinds the first confirmation disclosed.
+*/
+function disclosedActivityKinds(list, statuses, id) {
+	const status = statuses.get(id);
+	const kinds = [];
+	if ((status?.running ?? list.byId[id]?.running) === true || status?.pendingInteraction !== void 0) kinds.push("turn");
+	if (runningSubagentCount(list, id, statuses) > 0) kinds.push("subagent");
+	return kinds;
+}
+/**
 * One row's status.
 *
 * A pending interaction outranks running, which outranks running subagents,
@@ -2125,6 +2142,7 @@ function GroupedBrowser(props) {
 		const spec = () => {
 			const archiveTargets = archiveTargetsOf(workspace.workspaceId);
 			const archiveRunning = archiveTargets.filter(isRunning);
+			const stopScopes = Object.fromEntries(archiveRunning.map((sessionId) => [sessionId, disclosedActivityKinds(list, statuses, sessionId)]));
 			const items = [];
 			if (access.edit) items.push({
 				id: "edit",
@@ -2170,7 +2188,7 @@ function GroupedBrowser(props) {
 				workspaceId: workspace.workspaceId,
 				targets: archiveTargets,
 				running: archiveRunning.length,
-				stopIds: archiveRunning
+				stopScopes
 			});
 			actions.remove = () => persist(currentGroups.map((group) => ({
 				...group,
@@ -2293,6 +2311,7 @@ function GroupedBrowser(props) {
 		const members = shownGroupMembers(group);
 		const archiveTargets = allMembers.flatMap((member) => archiveTargetsOf(member.workspaceId));
 		const stopIds = archiveTargets.filter(isRunning);
+		const stopScopes = Object.fromEntries(stopIds.map((sessionId) => [sessionId, disclosedActivityKinds(list, statuses, sessionId)]));
 		const { running, pending } = groupRollUp(allMembers, list, statuses, archived);
 		const state = pending > 0 ? "warning" : running > 0 ? "ongoing" : void 0;
 		const summary = [`${allMembers.length} ${messages.unitWorkspaces}`];
@@ -2346,7 +2365,7 @@ function GroupedBrowser(props) {
 				groupId: group.id,
 				targets: archiveTargets,
 				running: stopIds.length,
-				stopIds
+				stopScopes
 			});
 			if (canDelete) actions.deleteWorkspaces = () => setDialog({
 				kind: "deleteGroupWorkspaces",
@@ -2512,14 +2531,14 @@ function GroupedBrowser(props) {
 	*
 	* The target list is frozen when the dialog opens, so a session that appears
 	* or disappears while the dialog is up cannot change what the operator
-	* confirmed. Running work the operator already approved is retried with
-	* `stopActivity`; newly discovered running work and other failures both stay
-	* in a retry dialog, which lists exactly the remaining Sessions.
+	* confirmed. That confirmation covers only the activity families in
+	* `stopScopes` — the running state the dialog showed at open. A Host activity
+	* outside them is listed for a fresh confirmation before `stopActivity` is
+	* sent; other failures stay in the retry dialog too.
 	* @param targets - the sessions the confirmation counted.
-	* @param stopIds - the targets whose running work the operator agreed to stop.
+	* @param stopScopes - activity families already shown as running per target.
 	*/
-	const confirmArchiveTargets = async (targets, stopIds) => {
-		const allowedToStop = new Set(stopIds);
+	const confirmArchiveTargets = async (targets, stopScopes) => {
 		const refused = [];
 		const failures = [];
 		setBusy(true);
@@ -2532,7 +2551,8 @@ function GroupedBrowser(props) {
 					failures.push(archiveFailureOf(sessionId, error));
 					continue;
 				}
-				if (!allowedToStop.has(sessionId)) {
+				const allowedKinds = stopScopes[sessionId];
+				if (allowedKinds === void 0 || activity.length === 0 || activity.some((part) => !allowedKinds.includes(part.kind))) {
 					const row = list.byId[sessionId];
 					refused.push({
 						sessionId,
@@ -2671,10 +2691,10 @@ function GroupedBrowser(props) {
 				return;
 			}
 			case "archiveGroup":
-				await confirmArchiveTargets(current.targets, current.stopIds);
+				await confirmArchiveTargets(current.targets, current.stopScopes);
 				return;
 			case "archiveWorkspace":
-				await confirmArchiveTargets(current.targets, current.stopIds);
+				await confirmArchiveTargets(current.targets, current.stopScopes);
 				return;
 			case "deleteGroupWorkspaces":
 				await confirmDeleteGroupWorkspaces(current.groupId, current.workspaceIds);
