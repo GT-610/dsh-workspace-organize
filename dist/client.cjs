@@ -163,6 +163,10 @@ const EN_DICT = {
 	archiveConfirmBody: "“{title}” still has running work. Archiving stops that work first; stopped work does not resume on its own.",
 	archiveConfirmAction: "Stop and archive",
 	archiveRefusedBody: "{count} session(s) were not archived because they still have active work. Stop that work and archive them?",
+	archiveRetryTitle: "Archive incomplete",
+	archiveRetryFailed: "{count} session(s) could not be archived. Try again.",
+	archiveFailedLabel: "Sessions that could not be archived",
+	retry: "Retry",
 	deleteGroupFailed: "{count} workspace(s) could not be deleted. The group kept them; try again.",
 	installationDirectoryTitle: "Consider another location for this workspace",
 	installationDirectoryBody: "The selected folder is inside the DSH installation directory. Updating DSH replaces the whole installation directory, so files saved here may be lost.",
@@ -254,6 +258,10 @@ const ZH_DICT = {
 	archiveConfirmBody: "“{title}”仍有正在进行的工作。归档会先停止这些工作;被停止的工作不会自动继续。",
 	archiveConfirmAction: "停止并归档",
 	archiveRefusedBody: "{count} 个会话因仍有进行中的工作而未归档。停止这些工作并归档？",
+	archiveRetryTitle: "归档未完成",
+	archiveRetryFailed: "{count} 个会话归档失败，请重试。",
+	archiveFailedLabel: "未能归档的会话",
+	retry: "重试",
 	deleteGroupFailed: "{count} 个工作区未能删除。已保留在分组中，请重试。",
 	installationDirectoryTitle: "建议在其他位置添加工作区",
 	installationDirectoryBody: "所选文件夹位于 DSH 安装目录内。更新 DSH 时会替换整个安装目录，保存在其中的文件可能会丢失。",
@@ -405,7 +413,7 @@ function dialogKey(current) {
 		case "deleteGroupWorkspaces": return `delete-workspaces:${current.groupId}`;
 		case "deleteWorkspace": return `delete-workspace:${current.workspaceId}`;
 		case "archiveSession": return `archive-session:${current.sessionId}`;
-		case "archiveRefused": return `archive-refused:${current.items.map((item) => item.sessionId).join(",")}`;
+		case "archiveRefused": return "archive-refused";
 		case "confirmInstallationDirectory": return `installation-directory:${current.path}`;
 		default: return "create-group";
 	}
@@ -451,13 +459,23 @@ function DialogHost({ dialog, busy, messages, close, submit }) {
 				"aria-label": messages.activityLabel,
 				children: dialog.activity.map((activity, index) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)("li", { children: activityLine(activity, messages) }, `${activity.kind}-${String(index)}`))
 			}),
-			dialog.kind === "archiveRefused" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("ul", {
+			dialog.kind === "archiveRefused" && dialog.items.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("ul", {
 				className: "dwo-activity",
 				"aria-label": messages.activityLabel,
 				children: dialog.items.map((item) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("strong", { children: item.title || messages.untitled }), item.activity.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("ul", {
 					className: "dwo-activity",
 					children: item.activity.map((activity, index) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)("li", { children: activityLine(activity, messages) }, `${activity.kind}-${String(index)}`))
 				})] }, item.sessionId))
+			}),
+			dialog.kind === "archiveRefused" && dialog.failures.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("ul", {
+				className: "dwo-activity",
+				"aria-label": messages.archiveFailedLabel,
+				role: "alert",
+				children: dialog.failures.map((item) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", { children: [
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("strong", { children: item.title || messages.untitled }),
+					": ",
+					item.message
+				] }, item.sessionId))
 			}),
 			needsName && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Input, {
 				value: name,
@@ -514,7 +532,7 @@ function dialogTitle(dialog, messages) {
 		case "deleteGroupWorkspaces": return messages.deleteGroupWorkspaces;
 		case "deleteWorkspace": return messages.deleteWorkspace;
 		case "archiveSession": return messages.archiveConfirmTitle;
-		case "archiveRefused": return messages.archiveConfirmTitle;
+		case "archiveRefused": return dialog.items.length > 0 ? messages.archiveConfirmTitle : messages.archiveRetryTitle;
 		case "confirmInstallationDirectory": return messages.installationDirectoryTitle;
 	}
 }
@@ -532,14 +550,20 @@ function dialogBody(dialog, messages) {
 		case "deleteGroupWorkspaces": return messages.deleteGroupWorkspacesBody(dialog.workspaceIds.length);
 		case "deleteWorkspace": return messages.deleteWorkspaceBody;
 		case "archiveSession": return messages.archiveConfirmBody(dialog.title);
-		case "archiveRefused": return messages.archiveRefusedBody(dialog.items.length);
+		case "archiveRefused": {
+			const parts = [];
+			if (dialog.items.length > 0) parts.push(messages.archiveRefusedBody(dialog.items.length));
+			if (dialog.failures.length > 0) parts.push(messages.archiveRetryFailed(dialog.failures.length));
+			return parts.join(" ");
+		}
 		case "confirmInstallationDirectory": return messages.installationDirectoryBody;
 		default: return;
 	}
 }
 /** One dialog's primary-button label. */
 function dialogConfirmLabel(dialog, messages) {
-	if (dialog.kind === "archiveSession" || dialog.kind === "archiveRefused") return messages.archiveConfirmAction;
+	if (dialog.kind === "archiveSession") return messages.archiveConfirmAction;
+	if (dialog.kind === "archiveRefused") return dialog.items.length > 0 ? messages.archiveConfirmAction : messages.retry;
 	return dialog.kind === "confirmInstallationDirectory" ? messages.installationDirectoryProceed : messages.ok;
 }
 /** One dialog's field label, doubling as its placeholder. */
@@ -995,17 +1019,16 @@ function unownedSessionIds(selection) {
 	}), list, main, archived, pinned);
 }
 /**
-* Visible rows that actually hold something.
-*
-* The blank placeholder is excluded, and so is an archived row even while the
-* archive filter shows it: group counts and the group-archive confirmation must
-* agree on what "a session in this group" is, and an archived one is already
-* out of the way.
-* @param selection - the snapshots and query to read.
-* @returns visible non-blank, non-archived session ids.
+* Workspace members a bulk archive may act on: every unarchived, non-blank
+* Session in the Workspace's authoritative membership. Hidden side and subagent
+* Sessions are included so “all sessions” does not leave them behind; the
+* blank New Session placeholder is deliberately left alone, matching the
+* shipped browser's handling of an unsent draft.
+* @param selection - the snapshots whose Workspace and archive set to read.
+* @returns unarchived, non-blank member ids in Workspace order.
 */
-function contentSessionIds(selection) {
-	return visibleSessionIds(selection).filter((id) => {
+function archiveTargetSessionIds(selection) {
+	return selection.workspace.sessionIds.filter((id) => {
 		const row = selection.list.byId[id];
 		return row !== void 0 && !row.blank && !selection.archived.has(id);
 	});
@@ -1826,21 +1849,18 @@ function GroupedBrowser(props) {
 		return out;
 	}, [workspaces, selectFor]);
 	/**
-	* The sessions a group-level operation may act on, per Workspace.
+	* The sessions a bulk archive may act on, per Workspace.
 	*
-	* Deliberately independent of the current search and archive filter: the
-	* confirmation counts exactly what the operation will touch, so archiving a
-	* group while a search is typed cannot promise three rows and archive ten.
+	* Deliberately independent of the current search and archive filter, and of
+	* row visibility: the confirmation counts exactly what the operation will
+	* touch, including hidden side and subagent members.
 	*/
-	const contentByWorkspace = (0, react.useMemo)(() => {
+	const archiveTargetsByWorkspace = (0, react.useMemo)(() => {
 		const out = /* @__PURE__ */ new Map();
-		for (const workspace of workspaces) out.set(workspace.workspaceId, contentSessionIds({
+		for (const workspace of workspaces) out.set(workspace.workspaceId, archiveTargetSessionIds({
 			list,
 			workspace,
-			main,
-			archived,
-			query: "",
-			archivedFilter: "default"
+			archived
 		}));
 		return out;
 	}, [
@@ -1860,8 +1880,8 @@ function GroupedBrowser(props) {
 	};
 	/** Whether a workspace row is expanded in the current view. */
 	const workspaceOpen = (workspace) => isExpanded(`ws:${workspace.workspaceId}`, workspace.workspaceId === activeWorkspaceId);
-	/** The sessions a group-level operation may act on, already derived. */
-	const contentOf = (workspaceId) => contentByWorkspace.get(workspaceId) ?? [];
+	/** The sessions a bulk archive may act on, already derived. */
+	const archiveTargetsOf = (workspaceId) => archiveTargetsByWorkspace.get(workspaceId) ?? [];
 	const hasVisibleContent = archivedFilter !== "only" || unowned.length > 0 || workspaces.some((workspace) => visibleOf(workspace.workspaceId).length > 0);
 	const hasArchived = unownedArchived || workspaces.some((workspace) => workspace.sessionIds.some((sessionId) => sessionShown(list.byId[sessionId], sessionId, main, archived, "only")));
 	/**
@@ -2103,7 +2123,7 @@ function GroupedBrowser(props) {
 		const others = destinationsByWorkspace.get(workspace.workspaceId) ?? [];
 		const grouped = groupedIds.has(workspace.workspaceId);
 		const spec = () => {
-			const archiveTargets = contentOf(workspace.workspaceId);
+			const archiveTargets = archiveTargetsOf(workspace.workspaceId);
 			const archiveRunning = archiveTargets.filter(isRunning);
 			const items = [];
 			if (access.edit) items.push({
@@ -2271,8 +2291,8 @@ function GroupedBrowser(props) {
 		const isOpen = isExpanded(key, true);
 		const allMembers = groupMembers(group);
 		const members = shownGroupMembers(group);
-		const content = allMembers.flatMap((member) => contentOf(member.workspaceId));
-		const stopIds = content.filter(isRunning);
+		const archiveTargets = allMembers.flatMap((member) => archiveTargetsOf(member.workspaceId));
+		const stopIds = archiveTargets.filter(isRunning);
 		const { running, pending } = groupRollUp(allMembers, list, statuses, archived);
 		const state = pending > 0 ? "warning" : running > 0 ? "ongoing" : void 0;
 		const summary = [`${allMembers.length} ${messages.unitWorkspaces}`];
@@ -2283,7 +2303,7 @@ function GroupedBrowser(props) {
 			...pending > 0 ? [`${pending} ${messages.unitPending}`] : []
 		].join(" · ");
 		const spec = () => {
-			const canArchive = content.every((sessionId) => services.canAccessSession(sessionId, "workspace/archiveSession"));
+			const canArchive = archiveTargets.every((sessionId) => services.canAccessSession(sessionId, "workspace/archiveSession"));
 			const canDelete = allMembers.every((member) => services.canAccessWorkspace(member.workspaceId, "workspace/delete"));
 			const items = [{
 				id: "rename",
@@ -2324,7 +2344,7 @@ function GroupedBrowser(props) {
 			if (canArchive) actions.archive = () => setDialog({
 				kind: "archiveGroup",
 				groupId: group.id,
-				targets: content,
+				targets: archiveTargets,
 				running: stopIds.length,
 				stopIds
 			});
@@ -2472,19 +2492,38 @@ function GroupedBrowser(props) {
 		}, UNOWNED_KEY);
 	};
 	/**
-	* Archive the sessions a group confirmation counted.
+	* Describe one Session whose archive call failed for a reason other than a
+	* known running-work refusal.
+	* @param sessionId - the Session that failed.
+	* @param error - the rejection from the archive call.
+	* @param stopApproved - whether the operator already approved stopping work.
+	* @param title - the title the dialog already showed, when it had one.
+	* @returns the retry row for the next dialog.
+	*/
+	const archiveFailureOf = (sessionId, error, stopApproved, title = "") => {
+		const row = list.byId[sessionId];
+		return {
+			sessionId,
+			title: title || row?.title || row?.displayTitle || "",
+			message: error instanceof Error ? error.message : String(error),
+			stopApproved
+		};
+	};
+	/**
+	* Archive the sessions a confirmation counted.
 	*
 	* The target list is frozen when the dialog opens, so a session that appears
 	* or disappears while the dialog is up cannot change what the operator
-	* confirmed. A session that refuses because it started running in the
-	* meantime is skipped, not stopped: only the sessions counted as running at
-	* open time were offered for stop-and-archive.
+	* confirmed. Running work the operator already approved is retried with
+	* `stopActivity`; newly discovered running work and other failures both stay
+	* in a retry dialog, which lists exactly the remaining Sessions.
 	* @param targets - the sessions the confirmation counted.
 	* @param stopIds - the targets whose running work the operator agreed to stop.
 	*/
 	const confirmArchiveTargets = async (targets, stopIds) => {
 		const allowedToStop = new Set(stopIds);
 		const refused = [];
+		const failures = [];
 		setBusy(true);
 		try {
 			for (const sessionId of targets) try {
@@ -2492,7 +2531,7 @@ function GroupedBrowser(props) {
 			} catch (error) {
 				const activity = activeSessionRefusal(error);
 				if (activity === void 0) {
-					console.warn("workspace-organize: archive refused", sessionId, error);
+					failures.push(archiveFailureOf(sessionId, error, false));
 					continue;
 				}
 				if (!allowedToStop.has(sessionId)) {
@@ -2504,13 +2543,26 @@ function GroupedBrowser(props) {
 					});
 					continue;
 				}
-				await services.archiveSession(sessionId, { stopActivity: true }).catch((retry) => console.warn("workspace-organize: archive refused", sessionId, retry));
+				try {
+					await services.archiveSession(sessionId, { stopActivity: true });
+				} catch (retryError) {
+					const nextActivity = activeSessionRefusal(retryError);
+					if (nextActivity !== void 0) {
+						const row = list.byId[sessionId];
+						refused.push({
+							sessionId,
+							title: row?.title || row?.displayTitle || "",
+							activity: nextActivity
+						});
+					} else failures.push(archiveFailureOf(sessionId, retryError, true));
+				}
 			}
 		} finally {
 			setBusy(false);
-			setDialog(refused.length === 0 ? void 0 : {
+			setDialog(refused.length === 0 && failures.length === 0 ? void 0 : {
 				kind: "archiveRefused",
-				items: refused
+				items: refused,
+				failures
 			});
 		}
 	};
@@ -2519,14 +2571,46 @@ function GroupedBrowser(props) {
 	* archive while active work was still running. Every listed Session was
 	* shown with its reported activity before this point.
 	* @param items - the refused Sessions and the work that will be stopped.
+	* @param failures - Sessions that failed for another reason and only need a
+	*   retry; a failure that previously approved stopping keeps that approval.
 	*/
-	const confirmArchiveRefused = async (items) => {
+	const confirmArchiveRefused = async (items, failures) => {
+		const nextRefused = [];
+		const nextFailures = [];
 		setBusy(true);
 		try {
-			for (const { sessionId } of items) await services.archiveSession(sessionId, { stopActivity: true }).catch((error) => console.warn("workspace-organize: archive refused", sessionId, error));
+			for (const item of items) try {
+				await services.archiveSession(item.sessionId, { stopActivity: true });
+			} catch (error) {
+				const activity = activeSessionRefusal(error);
+				if (activity !== void 0) nextRefused.push({
+					...item,
+					activity
+				});
+				else nextFailures.push(archiveFailureOf(item.sessionId, error, true, item.title));
+			}
+			for (const failure of failures) try {
+				if (failure.stopApproved) await services.archiveSession(failure.sessionId, { stopActivity: true });
+				else await services.archiveSession(failure.sessionId);
+			} catch (error) {
+				const activity = activeSessionRefusal(error);
+				if (activity !== void 0) nextRefused.push({
+					sessionId: failure.sessionId,
+					title: failure.title,
+					activity
+				});
+				else nextFailures.push({
+					...failure,
+					message: error instanceof Error ? error.message : String(error)
+				});
+			}
 		} finally {
 			setBusy(false);
-			setDialog(void 0);
+			setDialog(nextRefused.length === 0 && nextFailures.length === 0 ? void 0 : {
+				kind: "archiveRefused",
+				items: nextRefused,
+				failures: nextFailures
+			});
 		}
 	};
 	/**
@@ -2602,7 +2686,7 @@ function GroupedBrowser(props) {
 				setDialog(void 0);
 				return;
 			case "archiveRefused":
-				await confirmArchiveRefused(current.items);
+				await confirmArchiveRefused(current.items, current.failures);
 				return;
 			case "confirmInstallationDirectory":
 				await adoptWorkspace(current.path, true);

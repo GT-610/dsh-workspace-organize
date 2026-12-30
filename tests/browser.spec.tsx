@@ -1428,6 +1428,98 @@ describe('GroupedBrowser stop-and-archive consent', () => {
     })
   })
 
+  it('archives hidden side and subagent workspace members with the visible ones', async () => {
+    const services = fakeServices()
+    const named = sessionRow('named')
+    const side = sessionRow('side', { origin: 'side', parentId: id('named') })
+    const child = sessionRow('child', { origin: 'subagent', parentId: id('named') })
+    const current = sessionRow('blank-current', {
+      blank: true,
+      retainedBy: { mainView: 1 } as SessionSummary['retainedBy'],
+    })
+    services.archiveSession = vi.fn((sessionId: string, options?: { stopActivity?: boolean }) => (
+      sessionId === 'side' && options?.stopActivity !== true
+        ? Promise.reject(archiveRefusal(sessionId))
+        : Promise.resolve()
+    ))
+    const statuses: SessionStatusSnapshot = new Map([
+      [id('side'), {
+        running: true, pendingInteraction: undefined, completionUnread: false, completionFailed: false,
+      }],
+    ])
+    render(<GroupedBrowser {...propsFor(
+      [workspaceView('repo', ['named', 'side', 'child', 'blank-current'])],
+      [current, named, side, child],
+      services,
+      statuses,
+    )} />)
+    await screen.findByText('repo')
+    const workspaceRow = document.querySelector('[data-row-key="workspace:repo"]') as Element
+    await userEvent.click(rowButtons(workspaceRow)[0] as HTMLElement)
+    const menu = await screen.findByRole('menu', { hidden: true })
+    await userEvent.click(within(menu).getByText(messages.archiveWorkspace))
+    const dialog = await screen.findByRole('dialog', { hidden: true })
+    expect(within(dialog).getByText(
+      `${messages.archiveWorkspaceBody(3)} ${messages.archiveGroupRunning(1)}`,
+    )).toBeDefined()
+    await userEvent.click(within(dialog).getByText(messages.ok))
+    await waitFor(() => {
+      expect(services.archiveSession).toHaveBeenCalledWith('named')
+      expect(services.archiveSession).toHaveBeenCalledWith('child')
+      expect(services.archiveSession).toHaveBeenCalledWith('side', { stopActivity: true })
+    })
+    expect(services.archiveSession).not.toHaveBeenCalledWith('blank-current')
+  })
+
+  it('keeps a failed archive in the dialog and retries only the failed Session', async () => {
+    const services = fakeServices()
+    const named = sessionRow('named')
+    const other = sessionRow('other')
+    const current = sessionRow('blank-current', {
+      blank: true,
+      retainedBy: { mainView: 1 } as SessionSummary['retainedBy'],
+    })
+    let stopAttempts = 0
+    const archiveSession = vi.fn(async (sessionId: string, options?: { stopActivity?: boolean }) => {
+      if (sessionId !== 'named') return
+      if (options?.stopActivity !== true) throw archiveRefusal(sessionId)
+      stopAttempts += 1
+      if (stopAttempts === 1) throw new Error('offline')
+    })
+    services.archiveSession = archiveSession
+    render(<GroupedBrowser {...propsFor(
+      [workspaceView('repo', ['named', 'other', 'blank-current'])],
+      [current, named, other],
+      services,
+    )} />)
+    await screen.findByText('repo')
+    const workspaceRow = document.querySelector('[data-row-key="workspace:repo"]') as Element
+    await userEvent.click(rowButtons(workspaceRow)[0] as HTMLElement)
+    const menu = await screen.findByRole('menu', { hidden: true })
+    await userEvent.click(within(menu).getByText(messages.archiveWorkspace))
+    const dialog = await screen.findByRole('dialog', { hidden: true })
+    await userEvent.click(within(dialog).getByText(messages.ok))
+
+    const followUp = await screen.findByText(messages.archiveRefusedBody(1))
+    const followDialog = followUp.closest('[role="dialog"]') as HTMLElement
+    await userEvent.click(within(followDialog).getByText(messages.archiveConfirmAction))
+    expect(await screen.findByText(messages.archiveRetryFailed(1))).toBeDefined()
+    const failedDialog = screen.getByRole('dialog', { hidden: true })
+    expect(within(failedDialog).getByText(messages.archiveRetryTitle)).toBeDefined()
+    expect(within(failedDialog).getByText(/offline/)).toBeDefined()
+    expect(within(failedDialog).getByText('named')).toBeDefined()
+
+    await userEvent.click(within(failedDialog).getByText(messages.retry))
+    await waitFor(() => {
+      expect(services.archiveSession).toHaveBeenCalledWith('named', { stopActivity: true })
+    })
+    // The Session that succeeded is not archived again; the retry is the stop
+    // the operator already approved, now repeated for the one failed Session.
+    expect(archiveSession).toHaveBeenCalledTimes(4)
+    expect(archiveSession.mock.calls.filter(([sessionId]) => sessionId === 'other')).toHaveLength(1)
+    await waitFor(() => { expect(screen.queryByRole('dialog', { hidden: true })).toBeNull() })
+  })
+
   it('names every family of running work the Host reports', async () => {
     const services = fakeServices()
     services.archiveSession = vi.fn().mockRejectedValue(archiveRefusal('named', [

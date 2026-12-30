@@ -304,17 +304,18 @@ export function unownedSessionIds(selection: UnownedSelection): SessionId[] {
 }
 
 /**
- * Visible rows that actually hold something.
- *
- * The blank placeholder is excluded, and so is an archived row even while the
- * archive filter shows it: group counts and the group-archive confirmation must
- * agree on what "a session in this group" is, and an archived one is already
- * out of the way.
- * @param selection - the snapshots and query to read.
- * @returns visible non-blank, non-archived session ids.
+ * Workspace members a bulk archive may act on: every unarchived, non-blank
+ * Session in the Workspace's authoritative membership. Hidden side and subagent
+ * Sessions are included so “all sessions” does not leave them behind; the
+ * blank New Session placeholder is deliberately left alone, matching the
+ * shipped browser's handling of an unsent draft.
+ * @param selection - the snapshots whose Workspace and archive set to read.
+ * @returns unarchived, non-blank member ids in Workspace order.
  */
-export function contentSessionIds(selection: SessionSelection): SessionId[] {
-  return visibleSessionIds(selection).filter((id) => {
+export function archiveTargetSessionIds(
+  selection: Pick<SessionSelection, 'list' | 'workspace' | 'archived'>,
+): SessionId[] {
+  return selection.workspace.sessionIds.filter((id) => {
     const row = selection.list.byId[id]
     return row !== undefined && !row.blank && !selection.archived.has(id)
   })

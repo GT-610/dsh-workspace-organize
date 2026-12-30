@@ -11,7 +11,7 @@ import type { WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/cl
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { messages } from './i18n.ts'
 import {
-  contentSessionIds,
+  archiveTargetSessionIds,
   currentRowSessionId,
   groupRollUp,
   mainSessionId,
@@ -205,18 +205,21 @@ describe('visibleSessionIds', () => {
   })
 
   it('separates rows that hold content from the placeholder', () => {
-    expect(contentSessionIds(selection(sessions, target))).toEqual(['named'])
+    expect(archiveTargetSessionIds(selection(sessions, target))).toEqual(['named'])
   })
 
-  it('leaves a subagent child out of the listing and out of the content count', () => {
-    // A child is shown by its parent's header, so it is neither a row of its own
-    // nor something a group-level archive may act on.
+  it('keeps hidden side and subagent members in archive targets', () => {
     const child = row('child', { origin: 'subagent' })
-    const withChild = list([named, child])
-    const childWorkspace = workspace('repo', ['named', 'child'])
-    const childSelection = selection(withChild, childWorkspace)
-    expect(visibleSessionIds(childSelection)).toEqual(['named'])
-    expect(contentSessionIds(childSelection)).toEqual(['named'])
+    const side = row('side', { origin: 'side' })
+    const draft = row('draft', { blank: true })
+    const gone = row('gone')
+    const withHidden = list([named, child, side, draft, gone])
+    const hiddenWorkspace = workspace('repo', ['named', 'child', 'side', 'draft', 'gone'])
+    const hiddenSelection = selection(withHidden, hiddenWorkspace, '', ['gone'])
+    // Hidden rows stay out of the rendered list, but “all sessions” still
+    // means every unarchived non-blank member in the Workspace.
+    expect(visibleSessionIds(hiddenSelection)).toEqual(['named'])
+    expect(archiveTargetSessionIds(hiddenSelection)).toEqual(['named', 'child', 'side'])
   })
 })
 
@@ -329,9 +332,9 @@ describe('archived-row visibility', () => {
     expect(visibleSessionIds(selection(sessions, target, 'gon', ['gone'], 'default'))).toEqual([])
   })
 
-  it('never counts an archived row as content, even while it is displayed', () => {
-    expect(contentSessionIds(selection(sessions, target, '', ['gone'], 'show'))).toEqual(['named'])
-    expect(contentSessionIds(selection(sessions, target, '', ['gone'], 'only'))).toEqual([])
+  it('never archives an already-archived row, even while it is displayed', () => {
+    expect(archiveTargetSessionIds(selection(sessions, target, '', ['gone'], 'show'))).toEqual(['named'])
+    expect(archiveTargetSessionIds(selection(sessions, target, '', ['gone'], 'only'))).toEqual(['named'])
   })
 
   it('hides the placeholder from an archived-only view', () => {

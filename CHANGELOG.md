@@ -52,6 +52,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Group archive and delete actions now honor each member's workspace or Session
   access. A Workspace delete that fails stays in its group and surfaces the
   error instead of silently removing the group.
+- Bulk archive targets now follow each Workspace's authoritative unarchived
+  membership, including hidden side and subagent Sessions, so “all sessions”
+  does not leave them behind. The blank New Session placeholder is still
+  excluded.
+- Archive failures stay in the dialog with the failed Session named and only
+  those Sessions are retried. An earlier-approved stop is preserved across a
+  transient retry failure.
 
 ## [0.6.1] - 2026-12-27
 

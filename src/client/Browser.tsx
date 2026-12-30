@@ -50,7 +50,13 @@ import type { WorkspaceGroup } from '../shared/contract.ts'
 import { SessionRowActions } from './actions.tsx'
 import type { OrganizeBrowserProps, SessionMenuTarget } from './contract.ts'
 import { asWorkspaceId } from './contract.ts'
-import { DialogHost, dialogKey, type ArchiveRefusedSession, type Dialog } from './dialogs.tsx'
+import {
+  DialogHost,
+  dialogKey,
+  type ArchiveFailure,
+  type ArchiveRefusedSession,
+  type Dialog,
+} from './dialogs.tsx'
 import {
   applyWorkspaceDrop,
   sameWorkspaceDrop,
@@ -72,7 +78,7 @@ import {
 } from './groups.ts'
 import { messagesFrom } from './i18n.ts'
 import {
-  contentSessionIds,
+  archiveTargetSessionIds,
   currentRowSessionId,
   groupRollUp,
   mainSessionId,
@@ -641,9 +647,8 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
     untitled: messages.untitled,
   }), [list, main, archived, pinned, normalizedQuery, archivedFilter, messages.untitled])
 
-  // Every Workspace's rows, derived once per snapshot instead of once per render
-  // site: the tree needs the visible list, the group header needs the content
-  // count, and group-level operations need the same content list again.
+  // Every Workspace's visible rows, derived once per snapshot instead of once
+  // per render site: the tree and the workspace search read this map.
   const visibleByWorkspace = useMemo(() => {
     const out = new Map<string, SessionId[]>()
     for (const workspace of workspaces) out.set(workspace.workspaceId, visibleSessionIds(selectFor(workspace)))
@@ -651,22 +656,19 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
   }, [workspaces, selectFor])
 
   /**
-   * The sessions a group-level operation may act on, per Workspace.
+   * The sessions a bulk archive may act on, per Workspace.
    *
-   * Deliberately independent of the current search and archive filter: the
-   * confirmation counts exactly what the operation will touch, so archiving a
-   * group while a search is typed cannot promise three rows and archive ten.
+   * Deliberately independent of the current search and archive filter, and of
+   * row visibility: the confirmation counts exactly what the operation will
+   * touch, including hidden side and subagent members.
    */
-  const contentByWorkspace = useMemo(() => {
+  const archiveTargetsByWorkspace = useMemo(() => {
     const out = new Map<string, SessionId[]>()
     for (const workspace of workspaces) {
-      out.set(workspace.workspaceId, contentSessionIds({
+      out.set(workspace.workspaceId, archiveTargetSessionIds({
         list,
         workspace,
-        main,
         archived,
-        query: '',
-        archivedFilter: 'default',
       }))
     }
     return out
@@ -691,8 +693,8 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
   const workspaceOpen = (workspace: (typeof workspaces)[number]): boolean =>
     isExpanded(`ws:${workspace.workspaceId}`, workspace.workspaceId === activeWorkspaceId)
 
-  /** The sessions a group-level operation may act on, already derived. */
-  const contentOf = (workspaceId: string): SessionId[] => contentByWorkspace.get(workspaceId) ?? []
+  /** The sessions a bulk archive may act on, already derived. */
+  const archiveTargetsOf = (workspaceId: string): SessionId[] => archiveTargetsByWorkspace.get(workspaceId) ?? []
 
   // Whether any row would render at all. Only the archived-only filter needs it:
   // an install with nothing archived must say so once, rather than repeat the
@@ -989,7 +991,7 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
     // Workspace is in no group to be removed from.
     const grouped = groupedIds.has(workspace.workspaceId)
     const spec = (): MenuSpec => {
-      const archiveTargets = contentOf(workspace.workspaceId)
+      const archiveTargets = archiveTargetsOf(workspace.workspaceId)
       const archiveRunning = archiveTargets.filter(isRunning)
       const items: MenuItem[] = []
       if (access.edit) {
@@ -1154,8 +1156,8 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
     const members = shownGroupMembers(group)
     // The count and the confirmation use the same derivation as the operation
     // itself, so the number promised is the number archived.
-    const content = allMembers.flatMap(member => contentOf(member.workspaceId))
-    const stopIds = content.filter(isRunning)
+    const archiveTargets = allMembers.flatMap(member => archiveTargetsOf(member.workspaceId))
+    const stopIds = archiveTargets.filter(isRunning)
     const { running, pending } = groupRollUp(allMembers, list, statuses, archived)
     const state = pending > 0 ? 'warning' : running > 0 ? 'ongoing' : undefined
     const summary = [`${allMembers.length} ${messages.unitWorkspaces}`]
@@ -1166,7 +1168,7 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
       ...(pending > 0 ? [`${pending} ${messages.unitPending}`] : []),
     ].join(' · ')
     const spec = (): MenuSpec => {
-      const canArchive = content.every(sessionId =>
+      const canArchive = archiveTargets.every(sessionId =>
         services.canAccessSession(sessionId, 'workspace/archiveSession'))
       const canDelete = allMembers.every(member =>
         services.canAccessWorkspace(member.workspaceId, 'workspace/delete'))
@@ -1195,7 +1197,7 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
         actions.archive = () => setDialog({
           kind: 'archiveGroup',
           groupId: group.id,
-          targets: content,
+          targets: archiveTargets,
           running: stopIds.length,
           stopIds,
         })
@@ -1342,13 +1344,37 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
   }
 
   /**
-   * Archive the sessions a group confirmation counted.
+   * Describe one Session whose archive call failed for a reason other than a
+   * known running-work refusal.
+   * @param sessionId - the Session that failed.
+   * @param error - the rejection from the archive call.
+   * @param stopApproved - whether the operator already approved stopping work.
+   * @param title - the title the dialog already showed, when it had one.
+   * @returns the retry row for the next dialog.
+   */
+  const archiveFailureOf = (
+    sessionId: SessionId,
+    error: unknown,
+    stopApproved: boolean,
+    title = '',
+  ): ArchiveFailure => {
+    const row = list.byId[sessionId]
+    return {
+      sessionId,
+      title: title || row?.title || row?.displayTitle || '',
+      message: error instanceof Error ? error.message : String(error),
+      stopApproved,
+    }
+  }
+
+  /**
+   * Archive the sessions a confirmation counted.
    *
    * The target list is frozen when the dialog opens, so a session that appears
    * or disappears while the dialog is up cannot change what the operator
-   * confirmed. A session that refuses because it started running in the
-   * meantime is skipped, not stopped: only the sessions counted as running at
-   * open time were offered for stop-and-archive.
+   * confirmed. Running work the operator already approved is retried with
+   * `stopActivity`; newly discovered running work and other failures both stay
+   * in a retry dialog, which lists exactly the remaining Sessions.
    * @param targets - the sessions the confirmation counted.
    * @param stopIds - the targets whose running work the operator agreed to stop.
    */
@@ -1358,6 +1384,7 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
   ): Promise<void> => {
     const allowedToStop = new Set(stopIds)
     const refused: ArchiveRefusedSession[] = []
+    const failures: ArchiveFailure[] = []
     setBusy(true)
     try {
       for (const sessionId of targets) {
@@ -1366,7 +1393,7 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
         } catch (error) {
           const activity = activeSessionRefusal(error)
           if (activity === undefined) {
-            console.warn('workspace-organize: archive refused', sessionId, error)
+            failures.push(archiveFailureOf(sessionId, error, false))
             continue
           }
           if (!allowedToStop.has(sessionId)) {
@@ -1378,8 +1405,21 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
             })
             continue
           }
-          await services.archiveSession(sessionId, { stopActivity: true })
-            .catch(retry => console.warn('workspace-organize: archive refused', sessionId, retry))
+          try {
+            await services.archiveSession(sessionId, { stopActivity: true })
+          } catch (retryError) {
+            const nextActivity = activeSessionRefusal(retryError)
+            if (nextActivity !== undefined) {
+              const row = list.byId[sessionId]
+              refused.push({
+                sessionId,
+                title: row?.title || row?.displayTitle || '',
+                activity: nextActivity,
+              })
+            } else {
+              failures.push(archiveFailureOf(sessionId, retryError, true))
+            }
+          }
         }
       }
     } finally {
@@ -1387,7 +1427,9 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
       // A Session that began running after the dialog opened, or one with a
       // background job or reminder the client status does not count, must get
       // a fresh confirmation. The operator has not agreed to stop that work.
-      setDialog(refused.length === 0 ? undefined : { kind: 'archiveRefused', items: refused })
+      setDialog(refused.length === 0 && failures.length === 0
+        ? undefined
+        : { kind: 'archiveRefused', items: refused, failures })
     }
   }
 
@@ -1396,17 +1438,57 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
    * archive while active work was still running. Every listed Session was
    * shown with its reported activity before this point.
    * @param items - the refused Sessions and the work that will be stopped.
+   * @param failures - Sessions that failed for another reason and only need a
+   *   retry; a failure that previously approved stopping keeps that approval.
    */
-  const confirmArchiveRefused = async (items: readonly ArchiveRefusedSession[]): Promise<void> => {
+  const confirmArchiveRefused = async (
+    items: readonly ArchiveRefusedSession[],
+    failures: readonly ArchiveFailure[],
+  ): Promise<void> => {
+    const nextRefused: ArchiveRefusedSession[] = []
+    const nextFailures: ArchiveFailure[] = []
     setBusy(true)
     try {
-      for (const { sessionId } of items) {
-        await services.archiveSession(sessionId, { stopActivity: true })
-          .catch(error => console.warn('workspace-organize: archive refused', sessionId, error))
+      for (const item of items) {
+        try {
+          await services.archiveSession(item.sessionId, { stopActivity: true })
+        } catch (error) {
+          const activity = activeSessionRefusal(error)
+          if (activity !== undefined) {
+            nextRefused.push({ ...item, activity })
+          } else {
+            nextFailures.push(archiveFailureOf(item.sessionId, error, true, item.title))
+          }
+        }
+      }
+      for (const failure of failures) {
+        try {
+          if (failure.stopApproved) {
+            await services.archiveSession(failure.sessionId, { stopActivity: true })
+          } else {
+            await services.archiveSession(failure.sessionId)
+          }
+        } catch (error) {
+          const activity = activeSessionRefusal(error)
+          if (activity !== undefined) {
+            nextRefused.push({
+              sessionId: failure.sessionId,
+              title: failure.title,
+              activity,
+            })
+          } else {
+            nextFailures.push({
+              ...failure,
+              message: error instanceof Error ? error.message : String(error),
+            })
+          }
+        }
       }
     } finally {
       setBusy(false)
-      setDialog(undefined)
+      setDialog(nextRefused.length === 0 && nextFailures.length === 0
+        ? undefined
+        : { kind: 'archiveRefused', items: nextRefused, failures: nextFailures })
     }
   }
 
@@ -1488,7 +1570,7 @@ export function GroupedBrowser(props: OrganizeBrowserProps) {
         setDialog(undefined)
         return
       case 'archiveRefused':
-        await confirmArchiveRefused(current.items)
+        await confirmArchiveRefused(current.items, current.failures)
         return
       case 'confirmInstallationDirectory':
         await adoptWorkspace(current.path, true)
